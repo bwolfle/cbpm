@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.env
+*.pem
+*.key
+secrets/
+data/candles/
+data/*.db
+data/*.log
+.pytest_cache/
+.venv/
