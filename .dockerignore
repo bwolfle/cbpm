@@ -1,0 +1,8 @@
+.git
+data/candles
+data/*.db
+.env
+*.pem
+__pycache__
+.pytest_cache
+tests

@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#191919" media="(prefers-color-scheme: dark)">
+<title>Coinbase Portfolio Manager</title>
+<style>
+:root{color-scheme:light;--bg:#f6f6f4;--surface-1:#ffffff;--border:#e4e4e0;--text-primary:#191919;--text-secondary:#666666;--grid:#ececec;
+--series-1:#257de0;--series-2:#f47230;--series-3:#00b894;--good:#0aac23;--good-text:#006c10;--warning:#fbb315;--serious:#f18a59;--critical:#dc3c3d;--accent:#257de0}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#111111;--surface-1:#191919;--border:#2c2c2c;--text-primary:#efefef;--text-secondary:#9c9c9c;--grid:#2a2a2a;
+--series-1:#338ced;--series-2:#e76624;--series-3:#00a888;--good-text:#0aac23;--accent:#338ced}}
+*{box-sizing:border-box}body{margin:0;font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text-primary);padding-bottom:calc(64px + env(safe-area-inset-bottom))}
+header{position:sticky;top:0;z-index:5;background:var(--surface-1);border-bottom:1px solid var(--border);padding:10px 16px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+header h1{font-size:16px;margin:0;flex:1;white-space:nowrap}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:3px 9px;border-radius:999px;border:1px solid var(--border);color:var(--text-secondary)}
+.dot{width:8px;height:8px;border-radius:50%}
+button{font:inherit;border:1px solid var(--border);background:var(--surface-1);color:var(--text-primary);border-radius:8px;padding:6px 12px;cursor:pointer}
+button.danger{background:var(--critical);border-color:var(--critical);color:#fff;font-weight:600}
+main{max-width:1200px;margin:0 auto;padding:16px}
+nav{position:fixed;bottom:0;left:0;right:0;z-index:5;background:var(--surface-1);border-top:1px solid var(--border);display:flex;overflow-x:auto;padding-bottom:env(safe-area-inset-bottom)}
+nav button{border:0;border-radius:0;flex:1 0 auto;padding:12px 14px;font-size:13px;color:var(--text-secondary);background:none}
+nav button[aria-selected=true]{color:var(--accent);font-weight:600;box-shadow:inset 0 2px 0 var(--accent)}
+@media(min-width:900px){nav{position:sticky;top:53px;bottom:auto;border-top:0;border-bottom:1px solid var(--border)}body{padding-bottom:0}}
+section{display:none}section.active{display:block}
+.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
+.card{background:var(--surface-1);border:1px solid var(--border);border-radius:12px;padding:14px;margin-bottom:12px}
+.card h2{font-size:14px;margin:0 0 10px;color:var(--text-secondary);font-weight:600}
+.tile .v{font-size:24px;font-weight:600;font-variant-numeric:tabular-nums}.tile .l{font-size:12px;color:var(--text-secondary)}
+table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--border);vertical-align:top}th{color:var(--text-secondary);font-weight:600;position:sticky;top:0;background:var(--surface-1)}
+td.n,th.n{text-align:right}.scroll{overflow-x:auto;max-height:480px;overflow-y:auto}
+.muted{color:var(--text-secondary);font-size:12px}
+.status{display:inline-flex;gap:4px;align-items:center;font-size:12px;font-weight:600}
+.ok{color:var(--good-text)}.bad{color:var(--critical)}
+.banner{border-left:4px solid var(--warning);background:var(--surface-1);padding:10px 14px;border-radius:8px;margin-bottom:12px;font-size:13px}
+.banner.crit{border-color:var(--critical)}
+select{max-width:100%;font:inherit;padding:5px 8px;border-radius:8px;border:1px solid var(--border);background:var(--surface-1);color:var(--text-primary)}
+.chart{position:relative}.chart svg{width:100%;height:260px;display:block}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--text-secondary);margin:6px 0}.legend i{display:inline-block;width:14px;height:2px;vertical-align:middle;margin-right:5px}
+.tip{position:absolute;pointer-events:none;background:var(--surface-1);border:1px solid var(--border);border-radius:8px;padding:6px 9px;font-size:12px;box-shadow:0 2px 8px rgba(0,0,0,.12);display:none;white-space:nowrap}
+.reason{font-size:12px;color:var(--text-secondary)}
+</style>
+</head>
+<body>
+<header>
+  <h1>Coinbase Portfolio Manager</h1>
+  <span class="pill" id="mode">PAPER</span>
+  <span class="pill" id="sys"><span class="dot" style="background:var(--text-secondary)"></span>lädt…</span>
+  <button class="danger" id="kill">Not-Aus</button>
+</header>
+<nav role="tablist" id="tabs"></nav>
+<main>
+  <div id="banners"></div>
+  <section id="t-overview"></section>
+  <section id="t-strategies"></section>
+  <section id="t-paper"></section>
+  <section id="t-portfolio"></section>
+  <section id="t-risk"></section>
+  <section id="t-tax"></section>
+  <section id="t-system"></section>
+</main>
+<script>
+const TABS=[["overview","Übersicht"],["strategies","Strategien"],["paper","Paper Trading"],["portfolio","Portfolio"],["risk","Risiko"],["tax","Steuern"],["system","System"]];
+const S={};const $=s=>document.querySelector(s);
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const eur=(v,d=2)=>v==null||isNaN(v)?"–":Number(v).toLocaleString("de-DE",{minimumFractionDigits:d,maximumFractionDigits:d})+" €";
+const pct=(v,d=1)=>v==null||isNaN(v)?"–":(v>0?"+":"")+Number(v).toLocaleString("de-DE",{maximumFractionDigits:d,minimumFractionDigits:d})+" %";
+const num=(v,d=2)=>v==null||isNaN(v)?"–":(v===Infinity?"∞":Number(v).toLocaleString("de-DE",{maximumFractionDigits:d}));
+const ok=b=>b?'<span class="status ok">✓ erfüllt</span>':'<span class="status bad">✗ nicht erfüllt</span>';
+function token(){let t=localStorage.getItem("cbpm_token");if(!t){t=prompt("Dashboard-Token:");if(t)localStorage.setItem("cbpm_token",t)}return t}
+async function api(p,opt={}){const r=await fetch(p,{...opt,headers:{...(opt.headers||{}),Authorization:"Bearer "+token(),"Content-Type":"application/json"}});
+ if(r.status===401){localStorage.removeItem("cbpm_token");throw new Error("Token ungültig")}if(!r.ok)throw new Error(p+": "+r.status);return r.json()}
+function tabs(){$("#tabs").innerHTML=TABS.map(([k,l])=>`<button role="tab" data-t="${k}">${l}</button>`).join("");
+ $("#tabs").onclick=e=>{const k=e.target.dataset.t;if(k)show(k)};show(location.hash.slice(1)||"overview")}
+function show(k){document.querySelectorAll("section").forEach(s=>s.classList.toggle("active",s.id==="t-"+k));
+ document.querySelectorAll("#tabs button").forEach(b=>b.setAttribute("aria-selected",b.dataset.t===k));history.replaceState(null,"","#"+k)}
+
+/* ---------- Liniendiagramm: max. 3 Serien, Crosshair-Tooltip, Legende + Endlabels ---------- */
+function lineChart(el,series){
+ const W=el.clientWidth||600,H=260,m={l:52,r:96,t:10,b:24};const all=series.flatMap(s=>s.data);if(!all.length){el.innerHTML='<p class="muted">Keine Daten</p>';return}
+ const xs=[...new Set(all.map(d=>d[0]))].sort();const xi=new Map(xs.map((x,i)=>[x,i]));
+ let lo=Math.min(...all.map(d=>d[1])),hi=Math.max(...all.map(d=>d[1]));const pad=(hi-lo)*.06||1;lo-=pad;hi+=pad;
+ const X=i=>m.l+i/(Math.max(xs.length-1,1))*(W-m.l-m.r),Y=v=>m.t+(1-(v-lo)/(hi-lo))*(H-m.t-m.b);
+ const ticks=5,grid=[];for(let k=0;k<=ticks;k++){const v=lo+(hi-lo)*k/ticks;grid.push(`<line x1="${m.l}" x2="${W-m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--grid)"/><text x="${m.l-6}" y="${Y(v)+4}" text-anchor="end" font-size="11" fill="var(--text-secondary)">${Math.round(v)}</text>`)}
+ const xl=[0,Math.floor(xs.length/2),xs.length-1].map(i=>`<text x="${X(i)}" y="${H-6}" text-anchor="middle" font-size="11" fill="var(--text-secondary)">${esc(xs[i].slice(0,10))}</text>`);
+ const ends=series.map(s=>({s,y:Y(s.data.at(-1)[1])})).sort((a,b)=>a.y-b.y);for(let i=1;i<ends.length;i++)if(ends[i].y-ends[i-1].y<14)ends[i].y=ends[i-1].y+14;
+ const paths=series.map(s=>`<path d="${s.data.map((d,j)=>(j?"L":"M")+X(xi.get(d[0])).toFixed(1)+","+Y(d[1]).toFixed(1)).join("")}" fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round"/>`);
+ const labels=ends.map(e=>`<text x="${W-m.r+6}" y="${e.y+4}" font-size="11" fill="var(--text-primary)">${esc(e.s.short)} ${Math.round(e.s.data.at(-1)[1])}</text>`);
+ el.innerHTML=`<div class="legend">${series.map(s=>`<span><i style="background:${s.color}"></i>${esc(s.name)}</span>`).join("")}</div>
+ <svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Kapitalentwicklung">${grid.join("")}${xl.join("")}${paths.join("")}${labels.join("")}
+ <line id="xh" y1="${m.t}" y2="${H-m.b}" stroke="var(--text-secondary)" stroke-dasharray="3 3" visibility="hidden"/>
+ <rect x="${m.l}" y="0" width="${W-m.l-m.r}" height="${H}" fill="transparent" id="hit"/></svg><div class="tip"></div>`;
+ const svg=el.querySelector("svg"),tip=el.querySelector(".tip"),xh=el.querySelector("#xh");const maps=series.map(s=>new Map(s.data));
+ const move=ev=>{const r=svg.getBoundingClientRect();const px=(ev.touches?ev.touches[0].clientX:ev.clientX)-r.left;const sx=px*W/r.width;
+  const i=Math.max(0,Math.min(xs.length-1,Math.round((sx-m.l)/(W-m.l-m.r)*(xs.length-1))));const x=xs[i];
+  xh.setAttribute("x1",X(i));xh.setAttribute("x2",X(i));xh.setAttribute("visibility","visible");
+  tip.innerHTML=`<b>${esc(x.slice(0,10))}</b><br>`+series.map((s,k)=>`<i style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${s.color}"></i> ${esc(s.name)}: ${eur(maps[k].get(x))}`).join("<br>");
+  tip.style.display="block";tip.style.left=Math.min(px+12,r.width-200)+"px";tip.style.top="30px"};
+ const hit=el.querySelector("#hit");hit.addEventListener("mousemove",move);hit.addEventListener("touchmove",move,{passive:true});
+ hit.addEventListener("mouseleave",()=>{tip.style.display="none";xh.setAttribute("visibility","hidden")})}
+
+/* ---------- Render ---------- */
+const BOT_ORDER=r=>Object.entries(r.bots).sort((a,b)=>(b[1].metrics.sortino??-9)-(a[1].metrics.sortino??-9));
+function renderOverview(){const r=S.research,p=S.paper,st=S.status;const el=$("#t-overview");if(!r){el.innerHTML='<div class="card">Kein Forschungsbericht.</div>';return}
+ const ch=r.champion,cb=r.bots[ch.key]||{};const pb=(p.bots||{})[ch.key]||{};
+ const realized=Object.values(p.bots||{}).length?pb.metrics?.realized_pnl_eur:null;const open=(pb.open_positions||[]).reduce((a,x)=>a+x.unrealized_eur,0);
+ const reg=(p.regimes||{})["BTC-EUR"]||"–";
+ el.innerHTML=`<div class="grid">
+  <div class="card tile"><div class="l">Champion (vorab definierte Kriterien)</div><div class="v">${esc(cb.label||ch.key)}</div><div class="reason">${esc(ch.reason)}</div></div>
+  <div class="card tile"><div class="l">Marktphase BTC (Tag)</div><div class="v">${esc(reg)}</div><div class="reason">Bear/Extrem/Unklar → keine neuen Positionen</div></div>
+  <div class="card tile"><div class="l">Paper: realisiert (Champion)</div><div class="v">${eur(realized)}</div><div class="reason">seit ${esc((p.start||"–").slice(0,10))}</div></div>
+  <div class="card tile"><div class="l">Paper: offen (Champion)</div><div class="v">${eur(open)}</div><div class="reason">${(pb.open_positions||[]).length} offene Positionen</div></div></div>
+ <div class="card"><h2>Kapitalentwicklung Out-of-Sample (Walk-Forward, Start 100 €) &nbsp;<select id="eqsel">${BOT_ORDER(r).filter(([k])=>!["F_buyhold","G_cash"].includes(k)).map(([k,b])=>`<option value="${k}">${esc(b.label)}</option>`).join("")}</select></h2><div class="chart" id="eqchart"></div>
+ <p class="muted">Verkettete Testfenster ${esc(r.bots.F_buyhold.metrics.start)} bis ${esc(r.bots.F_buyhold.metrics.end)}; jedes Fenster mit Parametern aus dem vorherigen 365-Tage-Training. Kosten: Taker ${r.method.costs.taker_fee*100} %, Maker ${r.method.costs.maker_fee*100} %, Slippage ${r.method.costs.slippage*100} % je Seite.</p></div>
+ <div class="card"><h2>Marktphasen je Markt (Paper, aktuell)</h2><table><tr><th>Markt</th><th>Phase</th></tr>${Object.entries(p.regimes||{}).map(([k,v])=>`<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("")}</table></div>`;
+ const sel=$("#eqsel");const draw=()=>{const k=sel.value;lineChart($("#eqchart"),[{name:r.bots[k].label,short:k.split("_")[0],color:"var(--series-1)",data:r.bots[k].equity},{name:"Buy & Hold BTC/ETH",short:"B&H",color:"var(--series-2)",data:r.bots.F_buyhold.equity},{name:"Cash",short:"Cash",color:"var(--series-3)",data:r.bots.G_cash.equity}])};
+ sel.value=r.bots.I_regime_alloc?"I_regime_alloc":sel.value;sel.onchange=draw;draw();window.onresize=draw}
+function renderStrategies(){const r=S.research;if(!r)return;const rows=BOT_ORDER(r);
+ const crit=Object.keys((rows.find(([k,b])=>b.evaluation)||[0,{evaluation:{criteria:{}}}])[1].evaluation.criteria);
+ $("#t-strategies").innerHTML=`<div class="card"><h2>Strategie-Rangliste (Out-of-Sample, nach Sortino)</h2><div class="scroll"><table><tr><th>Bot</th><th class="n">Netto</th><th class="n">Max DD</th><th class="n">Sharpe</th><th class="n">Sortino</th><th class="n">Trades</th><th class="n">Treffer</th><th class="n">PF</th><th class="n">Erw./Trade</th><th class="n">Gebühren</th><th class="n">p-Wert</th><th class="n">Kriterien</th></tr>
+ ${rows.map(([k,b])=>{const m=b.metrics;return`<tr><td>${esc(b.label)}${k===r.champion.key?" 🏆":""}<div class="muted">${esc(b.timeframe)}</div></td><td class="n">${pct(m.net_return_pct)}</td><td class="n">${num(m.max_drawdown_pct,1)} %</td><td class="n">${num(m.sharpe)}</td><td class="n">${num(m.sortino)}</td><td class="n">${m.trades??0}</td><td class="n">${num(m.win_rate_pct,1)} %</td><td class="n">${num(m.profit_factor)}</td><td class="n">${pct(m.expectancy_pct,2)}</td><td class="n">${eur(m.fees_eur)}</td><td class="n">${num(m.p_value_expectancy,3)}</td><td class="n">${b.evaluation?b.evaluation.n_passed+"/10":"–"}</td></tr>`}).join("")}</table></div></div>
+ <div class="card"><h2>Freigabekriterien Stufe 1 (vorab festgelegt)</h2><div class="scroll"><table><tr><th>Kriterium</th>${rows.filter(([k,b])=>b.evaluation).map(([k])=>`<th>${esc(k.split("_")[0])}</th>`).join("")}</tr>
+ ${crit.map(c=>`<tr><td>${esc(c)}</td>${rows.filter(([k,b])=>b.evaluation).map(([k,b])=>`<td>${b.evaluation.criteria[c]?'<span class="ok">✓</span>':'<span class="bad">✗</span>'}</td>`).join("")}</tr>`).join("")}</table></div><p class="muted">H*/I* = Info-Varianten mit 5 % Risiko pro Trade – NICHT freigegeben, nur zur Entscheidungsgrundlage.</p></div>
+ <div class="card"><h2>Stresstests (Gesamtzeitraum, Default-Parameter): Nettorendite</h2><div class="scroll"><table><tr><th>Szenario</th>${rows.filter(([k,b])=>b.stress).map(([k])=>`<th class="n">${esc(k.split("_")[0])}</th>`).join("")}</tr>
+ ${Object.keys((rows.find(([k,b])=>b.stress)||[0,{stress:{}}])[1].stress).map(s=>`<tr><td>${esc(s)}</td>${rows.filter(([k,b])=>b.stress).map(([k,b])=>`<td class="n">${pct(b.stress[s].net_return_pct)}</td>`).join("")}</tr>`).join("")}</table></div></div>`}
+function renderPaper(){const p=S.paper;const el=$("#t-paper");if(!p.bots){el.innerHTML='<div class="card">Paper Trading noch nicht gestartet.</div>';return}
+ const keys=Object.keys(p.bots);el.innerHTML=`<div class="card"><h2>Paper Trading seit ${esc((p.start||"").slice(0,10))} · letzte Kerze ${esc(p.last_bar)} &nbsp;<select id="psel">${keys.map(k=>`<option value="${k}">${esc(p.bots[k].label)}</option>`).join("")}</select></h2>
+ <div class="scroll"><table><tr><th>Bot</th><th class="n">Equity</th><th class="n">Netto</th><th class="n">Trades</th><th class="n">Offen</th><th>Risiko-Status</th></tr>${keys.map(k=>{const b=p.bots[k],m=b.metrics||{};return`<tr><td>${esc(b.label)}</td><td class="n">${eur(m.final_equity)}</td><td class="n">${pct(m.net_return_pct)}</td><td class="n">${m.trades??0}</td><td class="n">${(b.open_positions||[]).length}</td><td class="reason">${esc(b.risk_state?.pause_reason||"–")}</td></tr>`}).join("")}</table></div></div><div id="pdetail"></div>`;
+ const d=()=>{const b=p.bots[$("#psel").value];$("#pdetail").innerHTML=`
+ <div class="card"><h2>Offene Positionen</h2>${tbl(b.open_positions,[["product_id","Markt"],["entry_ts","Einstieg"],["entry_price","Preis",num],["cost_eur","Einsatz",eur],["stop","Stop",num],["unrealized_eur","Offen",eur],["reason","Begründung"]])}</div>
+ <div class="card"><h2>Offene Orders (zur nächsten Eröffnung)</h2>${tbl(b.pending_orders,[["product_id","Markt"],["size_eur","Größe",eur],["reason","Begründung"]])}</div>
+ <div class="card"><h2>Handelshistorie</h2>${tbl([...(b.trades||[])].reverse(),[["product_id","Markt"],["entry_ts","Einstieg"],["exit_ts","Ausstieg"],["pnl_eur","Netto",eur],["pnl_pct","%",v=>pct(v*100,2)],["fees_eur","Gebühren",eur],["exit_reason","Ausstiegsgrund"],["entry_reason","Einstiegsgrund"]])}</div>
+ <div class="card"><h2>Ausgeführte Entscheidungen (Risk Engine: genehmigt)</h2>${tbl([...(b.decisions||[])].reverse(),[["ts","Zeit"],["product_id","Markt"],["regime","Phase"],["size_eur","Größe",eur],["signal","Signal"],["reasons","Hinweise",v=>(v||[]).join("; ")]])}</div>
+ <div class="card"><h2>Abgelehnte Trades – warum nicht gehandelt wurde</h2><p class="muted">Häufigkeit: ${Object.entries(b.rejections||{}).map(([k,v])=>esc(k)+" ("+v+")").join(" · ")||"keine"}</p>${tbl([...(b.rejection_samples||[])].reverse(),[["ts","Zeit"],["product_id","Markt"],["regime","Phase"],["signal","Signal"],["reasons","Ablehnungsgründe",v=>(v||[]).join("; ")]])}</div>`};$("#psel").onchange=d;d()}
+function tbl(rows,cols){if(!rows||!rows.length)return'<p class="muted">Keine Einträge</p>';return`<div class="scroll"><table><tr>${cols.map(c=>`<th>${c[1]}</th>`).join("")}</tr>${rows.slice(0,200).map(r=>`<tr>${cols.map(c=>`<td>${c[2]?c[2](r[c[0]]):esc(r[c[0]])}</td>`).join("")}</tr>`).join("")}</table></div>`}
+function renderPortfolio(){const p=S.portfolio||{};$("#t-portfolio").innerHTML=`${(p.warnings||[]).length?`<div class="banner">${p.warnings.slice(0,8).map(esc).join("<br>")}</div>`:""}
+ <div class="banner crit">Bestandsportfolio ist <b>eingefroren</b>: Das System gibt nur Empfehlungen; keine Änderung ohne Ihre ausdrückliche Freigabe.</div>
+ <div class="card"><h2>Gesamtwert: ${eur(p.total_value_eur)}</h2>${tbl(p.holdings,[["asset","Asset"],["qty","Menge",v=>num(v,6)],["value_eur","Wert",eur],["weight","Gewicht",v=>pct(v*100)],["avg_cost_eur","Ø Kosten",eur],["unrealized_eur","Unreal.",eur],["tax_free_qty","steuerfrei",v=>num(v,6)],["klass_label","Klassifizierung"],["reasons","Begründung",v=>(v||[]).map(esc).join("<br>")]])}</div>`}
+function renderRisk(){const st=S.status,p=S.paper;$("#t-risk").innerHTML=`<div class="card"><h2>Risikolimits (Risk Engine, nicht durch Strategien änderbar)</h2>${tbl(Object.entries(st.limits).map(([k,v])=>({k,v})),[["k","Limit"],["v","Wert"]])}</div>
+ <div class="card"><h2>Risikostatus je Bot (Paper)</h2>${tbl(Object.entries(p.bots||{}).map(([k,b])=>({k,...(b.risk_state||{})})),[["k","Bot"],["pause_reason","Pause/Grund"],["paused_until","bis"],["consecutive_losses","Verluste in Folge"],["drawdown_halts","DD-Stopps"]])}</div>
+ <div class="card"><h2>Not-Aus</h2><p>Status: <b>${st.kill_switch?'<span class="bad">AKTIV</span>':'<span class="ok">inaktiv</span>'}</b></p><button id="kill2" class="${st.kill_switch?"":"danger"}">${st.kill_switch?"Not-Aus aufheben":"Not-Aus aktivieren"}</button><p class="muted">Bei aktivem Not-Aus werden keine neuen Positionen eröffnet. Im späteren Live-Betrieb bleiben Schutz-Stops bestehen.</p></div>`;
+ $("#kill2").onclick=()=>toggleKill(!st.kill_switch)}
+function renderTax(){const p=S.portfolio||{};const t=p.tax;$("#t-tax").innerHTML=`<div class="banner">Keine Steuerberatung. Grundlage: BMF-Schreiben 06.03.2025, § 23 EStG (Haltefrist 1 Jahr, Freigrenze 1.000 €), § 22 Nr. 3 EStG (Staking, Freigrenze 256 €). <b>Reform offen:</b> Referentenentwurf sieht 25 % Abgeltungsteuer für ab 2027 angeschaffte Kryptowerte vor – noch nicht beschlossen.</div>
+ <div class="card"><h2>Steuerübersicht ${t?t.year:""}</h2>${t?tbl(Object.entries(t).map(([k,v])=>({k,v})),[["k","Kennzahl"],["v","Wert"]]):'<p class="muted">Noch keine Transaktionshistorie geladen.</p>'}</div>
+ <div class="card"><h2>Transaktionsexport</h2><button id="exp">CSV-Export herunterladen</button></div>`;
+ $("#exp").onclick=async()=>{const r=await fetch("/api/tax/export.csv",{headers:{Authorization:"Bearer "+token()}});const b=await r.blob();const a=document.createElement("a");a.href=URL.createObjectURL(b);a.download="cbpm_steuerexport.csv";a.click()}}
+function renderSystem(){const st=S.status;$("#t-system").innerHTML=`<div class="card"><h2>System</h2>${tbl([{k:"Version",v:st.version},{k:"Modus",v:st.mode},{k:"Status",v:st.status.state},{k:"Letzte Kerze",v:st.status.last_bar},{k:"Datenalter (h)",v:st.status.data_age_h},{k:"Paper-Start",v:st.paper_start}],[["k",""],["v",""]])}</div>
+ <div class="card"><h2>Gemessene Spreads (7 Tage) vs. Annahme ${S.status.costs.slippage*1e4} bp Slippage je Seite</h2>${tbl(Object.entries(st.spreads_7d).map(([k,v])=>({k,...v})),[["k","Markt"],["avg_bps","Ø Spread bp"],["max_bps","max bp"],["avg_depth_eur","Tiefe ±0,5 % (€)",v=>num(v,0)],["samples","Messungen"]])}</div>
+ <div class="card"><h2>Benachrichtigungen / Ereignisse</h2>${tbl(st.events.map(e=>({...e,ts:new Date(e.ts*1000).toLocaleString("de-DE")})),[["ts","Zeit"],["level","Stufe"],["kind","Typ"],["message","Meldung"]])}</div>`}
+async function toggleKill(on){if(!confirm(on?"Not-Aus aktivieren? Es werden keine neuen Positionen eröffnet.":"Not-Aus aufheben?"))return;await api("/api/killswitch",{method:"POST",body:JSON.stringify({active:on,reason:"Dashboard"})});load()}
+async function load(){try{const [st,p,pf]=await Promise.all([api("/api/status"),api("/api/paper"),api("/api/portfolio")]);S.status=st;S.paper=p;S.portfolio=pf;
+ S.research=await api("/api/research").catch(()=>null);
+ const state=st.status.state||"unbekannt";const col={ok:"var(--good)",degraded:"var(--warning)",error:"var(--critical)",halted:"var(--critical)"}[state]||"var(--text-secondary)";
+ $("#sys").innerHTML=`<span class="dot" style="background:${col}"></span>${esc(state)}${st.kill_switch?" · NOT-AUS":""}`;
+ $("#kill").textContent=st.kill_switch?"Not-Aus aktiv":"Not-Aus";$("#kill").onclick=()=>toggleKill(!st.kill_switch);
+ $("#banners").innerHTML=st.kill_switch?'<div class="banner crit"><b>Not-Aus aktiv.</b> Keine neuen Positionen.</div>':"";
+ [renderOverview,renderStrategies,renderPaper,renderPortfolio,renderRisk,renderTax,renderSystem].forEach(f=>{try{f()}catch(e){console.error(f.name,e)}})}
+ catch(e){$("#banners").innerHTML=`<div class="banner crit">${esc(e.message)}</div>`}}
+tabs();window.addEventListener('hashchange',()=>show(location.hash.slice(1)||'overview'));load();setInterval(load,120000);
+</script>
+</body>
+</html>

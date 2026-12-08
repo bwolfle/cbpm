@@ -1,0 +1,8 @@
+[project]
+name = "cbpm"
+version = "0.1.0"
+description = "Adaptiver, risikokontrollierter Coinbase-Spot-Portfolio-Manager (Paper-Phase)"
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

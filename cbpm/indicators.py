@@ -50,8 +50,8 @@ def bollinger(close: pd.Series, n: int = 20, k: float = 2.0) -> tuple[pd.Series,
     return mid - k * sd, mid, mid + k * sd
 
 
-def add_all(df: pd.DataFrame) -> pd.DataFrame:
-    """Berechnet den Standard-Indikatorsatz für 4h-Kerzen."""
+def add_all(df: pd.DataFrame, bars_per_day: int = 6) -> pd.DataFrame:
+    """Berechnet den Standard-Indikatorsatz (Standard: 4h-Kerzen = 6 pro Tag)."""
     o = df.copy()
     c = o.close
     o["ema20"], o["ema50"], o["ema200"] = ema(c, 20), ema(c, 50), ema(c, 200)
@@ -64,7 +64,7 @@ def add_all(df: pd.DataFrame) -> pd.DataFrame:
     o["bb_width"] = (o.bb_hi - o.bb_lo) / o.bb_mid
     o["bbw_rank"] = o.bb_width.rolling(120, min_periods=60).rank(pct=True)
     o["vol_sma"] = o.volume.rolling(20).mean()
-    o["vol_eur_24h"] = (o.volume * c).rolling(6).sum()
+    o["vol_eur_24h"] = (o.volume * c).rolling(bars_per_day, min_periods=1).sum()
     o["donch_hi"] = o.high.rolling(20).max().shift(1)  # vorherige 20 Kerzen, ohne aktuelle
     o["donch_lo"] = o.low.rolling(20).min().shift(1)
     o["ret"] = c.pct_change()

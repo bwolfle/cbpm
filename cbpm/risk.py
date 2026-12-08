@@ -160,7 +160,8 @@ class RiskEngine:
         if corr_hits and size > 0:
             size *= 0.5
             r.append(f"Größe halbiert: Korrelation >{self.L.max_correlation} mit {', '.join(corr_hits)}")
-        req("min_order", size >= self.C.min_order_eur, f"Ordergröße {size:.2f} € unter Minimum")
+        if all(c.values()):
+            req("min_order", size >= self.C.min_order_eur, f"Ordergröße {size:.2f} € unter Minimum")
         approved = all(c.values())
         if approved:
             st.seen_order_ids.add(o.client_order_id)

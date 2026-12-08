@@ -1,0 +1,46 @@
+# Für Coolify: "Docker Compose"-Ressource aus dem privaten GitHub-Repo anlegen.
+# Secrets in Coolify als Umgebungsvariablen (verschlüsselt) setzen – NIE ins Repo.
+services:
+  api:
+    build: .
+    command: ["python", "-m", "cbpm", "api"]
+    restart: unless-stopped
+    environment:
+      - DASHBOARD_TOKEN=${DASHBOARD_TOKEN:?Bitte DASHBOARD_TOKEN setzen}
+      - CBPM_DB=/app/data/cbpm.db
+    volumes:
+      - cbpm-data:/app/data
+      - cbpm-reports:/app/reports
+      - cbpm-config:/app/config
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    mem_limit: 384m
+    # Coolify/Traefik: Domain in Coolify setzen; zusätzlich BasicAuth-Middleware oder nur über VPN erreichbar machen.
+  worker:
+    build: .
+    command: ["python", "-m", "cbpm", "worker"]
+    restart: unless-stopped
+    environment:
+      - CBPM_DB=/app/data/cbpm.db
+      - CBPM_INTERVAL_S=900
+      - NTFY_URL=${NTFY_URL:-}
+      - TELEGRAM_CHAT_ID=${TELEGRAM_CHAT_ID:-}
+      - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN:-}
+      # Read-only-Schlüssel erst nach Erstellung setzen (Portfolioanalyse):
+      - COINBASE_API_KEY_NAME=${COINBASE_API_KEY_NAME:-}
+      - COINBASE_API_PRIVATE_KEY=${COINBASE_API_PRIVATE_KEY:-}
+    volumes:
+      - cbpm-data:/app/data
+      - cbpm-reports:/app/reports
+      - cbpm-config:/app/config
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    mem_limit: 768m
+volumes:
+  cbpm-data:
+  cbpm-reports:
+  cbpm-config:
