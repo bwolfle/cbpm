@@ -123,3 +123,30 @@ class RegimeAllocation(Strategy):
         s.loc[e, ["entry", "tag", "reason"]] = [True, "ra", f"BTC über EMA{self.params['ema']} (Tag), Regime freundlich"]
         s["exit_ra"] = (~on).fillna(False)
         return s
+
+
+class RegimeAllocationHyst(RegimeAllocation):
+    """Bot I2 (v0.2.0, vorab registriert): Regime-Allokation mit Hysterese-Band um die BTC-EMA."""
+    key, label = "I2_regime_hyst", "I2 – Regime-Allokation mit Hysterese (v0.2)"
+    default_params = {"products": ["BTC-EUR", "ETH-EUR"], "ema": 100, "band": 0.02}
+    param_grid = {}  # feste Parameter (keine Optimierung)
+    stability_grid = {"ema": [80, 100, 120], "band": [0.01, 0.02, 0.03]}  # nur Robustheitsprüfung
+
+    def __init__(self, *a, version: str = "0.2.0", **kw):
+        super().__init__(*a, version=version, **kw)
+
+    def signals(self, f, market):
+        s = _frame(f)
+        s["exit_ra"] = False
+        if f.attrs.get("product_id") not in self.params["products"]:
+            return s
+        m = market.reindex(f.index)
+        e = m.close.ewm(span=self.params["ema"], adjust=False, min_periods=self.params["ema"]).mean()
+        b = self.params["band"]
+        friendly = m.regime.isin(["bull", "range"])
+        entry = (m.close > e * (1 + b)) & friendly & (f.close > f.ema50)
+        exit_ = (m.close < e * (1 - b)) | m.regime.isin(["bear", "extreme"])
+        entry = entry.fillna(False)
+        s.loc[entry, ["entry", "tag", "reason"]] = [True, "ra", f"BTC > EMA{self.params['ema']} +{b:.0%} (Hysterese), Regime freundlich"]
+        s["exit_ra"] = exit_.fillna(False)
+        return s

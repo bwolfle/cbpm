@@ -22,8 +22,10 @@ class Strategy:
     label = "Basis"
     kind = "rules"  # rules | grid | buyhold | cash
     timeframe = "4h"  # 4h | 1D
+    entry_maker = False  # True: Einstieg als Maker-Limit-Order (Vorkerzenschluss)
     default_params: dict = {}
     param_grid: dict = {}  # für Walk-Forward-Optimierung
+    stability_grid: dict | None = None  # optional: Nachbarschaft für Stabilitätsprüfung bei festen Parametern
 
     def __init__(self, params: dict | None = None, exits: ExitParams | None = None, version: str = "0.1.0"):
         self.params = {**self.default_params, **(params or {})}
@@ -35,7 +37,9 @@ class Strategy:
         return StrategyConfig(self.key, self.version, self.exits, dict(self.params))
 
     def with_params(self, params: dict | None = None, exits: dict | None = None) -> "Strategy":
-        return type(self)({**self.params, **(params or {})}, replace(self.exits, **(exits or {})), self.version)
+        new = type(self)({**self.params, **(params or {})}, replace(self.exits, **(exits or {})), version=self.version)
+        new.key, new.label, new.entry_maker = self.key, self.label, self.entry_maker
+        return new
 
     def signals(self, f: pd.DataFrame, market: pd.DataFrame) -> pd.DataFrame:
         """f: Indikator-Frame des Marktes inkl. Spalte 'regime'; market: BTC-Frame inkl. 'regime'."""

@@ -50,7 +50,8 @@ def test_no_secrets_in_repo():
     for f in out:
         p = ROOT / f
         if p.suffix in (".py", ".md", ".yml", ".yaml", ".json", ".toml", ".html") and p.exists():
-            assert "BEGIN EC PRIVATE KEY" not in p.read_text(errors="ignore"), f
+            marker = "BEGIN " + "EC PRIVATE KEY"
+            assert marker not in p.read_text(errors="ignore"), f
 
 
 def test_no_live_order_endpoint_in_codebase():

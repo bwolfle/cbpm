@@ -140,7 +140,7 @@ class Backtester:
         self._sig_cache: dict = {}
 
     def signals(self, strat: Strategy) -> dict[str, pd.DataFrame]:
-        key = (strat.key, repr(sorted(strat.params.items())))
+        key = (type(strat).__name__, repr(sorted(strat.params.items())))
         if key not in self._sig_cache:
             self._sig_cache[key] = {p: strat.signals(self.frames[p], self.market) for p in self.frames}
         return self._sig_cache[key]
@@ -190,6 +190,9 @@ class Backtester:
     # ---------- regelbasierte Bots
     def _run_rules(self, strat: Strategy, start, end, initial, close_at_end: bool = True) -> Result:
         C, X = self.costs, strat.exits
+        if getattr(strat, "entry_maker", False):
+            from dataclasses import replace as _r
+            C = _r(C, entry_is_maker=True)
         initial = initial or self.initial
         eng, st = self._new_state(initial)
         sig = self.signals(strat)

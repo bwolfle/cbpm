@@ -105,6 +105,16 @@ Taker 0,60 %, Maker 0,40 %, Slippage 0,05 % je Seite. Startkapital je 100 €.
 | H – Daily Trend | 1D | +0,5 % | 6,9 % | 0,05 | 38 | 1,03 | 3,45 € | 6/10 |
 | **I – Regime-Allokation BTC/ETH** | 1D | **+2,4 %** | **7,5 %** | 0,15 | 101 | 1,12 | 7,29 € | **8/10** |
 | I* – wie I, 5 % Risiko/Trade (*nur Info*) | 1D | +21,9 % | 26,0 % | 0,33 | 91 | 1,22 | 36,82 € | 6/10 |
+| I2 – I mit Hysterese (v0.2, *post-hoc*) | 1D | +6,1 % | 7,7 % | – | 48 | 1,34 | 3,67 € | 9/10 |
+| I2M – I2 mit Maker-Einstieg (v0.2, *post-hoc*) | 1D | +6,8 % | 7,6 % | – | 48 | 1,38 | 3,08 € | 9/10 |
+| H2M – H mit Maker-Einstieg (v0.2, *post-hoc*) | 1D | +1,0 % | 6,7 % | – | 38 | 1,07 | 2,81 € | 7/10 |
+
+**v0.2-Nachtrag (08.12.2026):** Die vor der Implementierung registrierten Hypothesen (`docs/HYPOTHESEN_v0.2.md`)
+verbessern Bot I deutlich. Die Hysterese halbiert die Trades (101 → 48) und hebt den Profit Factor von 1,12 auf
+1,34. **Alle 9 Nachbarparameter** (EMA 80/100/120 × Band 1/2/3 %) sind über 2021–2026 positiv (+15 bis +22 %), und auch
+bei doppelten Gebühren bleibt das Ergebnis bei +11 %. Einziges verfehltes Kriterium: Signifikanz (p = 0,21–0,24;
+Bonferroni-korrigiert nicht signifikant). Da die Varianten nach Sichtung der v0.1-Ergebnisse entworfen wurden,
+zählt dieser Test **nicht** für die Freigabe. Bewertet werden I2/I2M ausschließlich auf Forward-Daten ab 09.12.2026.
 
 **Champion laut vorab festgelegten Regeln: Cash.** Keine Strategie erfüllt alle Kriterien.
 Bot I scheitert an Profit Factor (1,12 < 1,2) und Signifikanz (p = 0,37). Weitere Befunde:
@@ -123,13 +133,12 @@ bzw. Dashboard → Strategien.
 
 1. **Jetzt:** kein Echtgeldhandel. Champion ist Cash. Paper Trading läuft für alle Bots parallel
    (A–I, Versionen 0.1.0).
-2. **Leitkandidat:** Bot I (Regime-Allokation BTC/ETH auf Tagesbasis). Er hält BTC/ETH, solange das
+2. **Leitkandidat:** Bot I2M (Regime-Allokation BTC/ETH auf Tagesbasis mit Hysterese und Maker-Einstieg; Basis: Bot I). Er hält BTC/ETH, solange das
    BTC-Tagesregime freundlich ist, sonst EUR. Positionsgrößen kommen aus der Risk Engine, Ausstieg
    bei Regimewechsel. Er handelt wenig, ist gebührenarm und reduziert Drawdowns stark.
-3. **Challenger v0.2.0 (vorab registrierte Hypothesen; Bewertung NUR auf Daten ab 09.12.2026):**
-   * I mit Hysterese (Ein-/Ausstiegsschwelle getrennt) gegen das Hin- und Herwechseln (101 Trades sind zu viele)
-   * Einstiege als Post-only-Limit-Order (Maker statt Taker)
-   * Volatilitäts-Targeting statt Fix-Risiko für die Positionsgröße
+3. **Challenger v0.2.0 (umgesetzt, im Paper Trading aktiv; Bewertung NUR auf Daten ab 09.12.2026):** I2 (Hysterese),
+   I2M (I2 + Maker-Einstieg), H2M (Daily Trend + Maker-Einstieg). Volatilitäts-Targeting wurde verworfen: Unter der
+   1-%-Risikoregel kann es Positionen nur verkleinern.
 4. **Bestandsportfolio:** Analyse und Klassifizierung sind vorbereitet. Umschichtungen nur als Vorschlag,
    bevorzugt aus steuerfreien Lots, mit Prüfung der Freigrenze und der Reform 2027.
 5. **Ihre Entscheidung, sobald Echtgeld ansteht:** das Risikobudget pro Trade. Bei 1 % ist das System sicher,
@@ -141,12 +150,15 @@ bzw. Dashboard → Strategien.
 |-------|--------|--------|
 | 0 | Konzeptprüfung, API-Recherche, vorab registrierte Kriterien | ✅ erledigt |
 | 1 | Datenpipeline + Qualitätsprüfung, Indikatoren, Regime, Risk Engine, Backtester, Bots A–I, Walk-Forward, Stresstests | ✅ erledigt (34 Tests grün) |
-| 2 | Paper-Trading-Worker, Spread-Messung, SQLite, Dashboard, Not-Aus, Docker/Compose | ✅ Code fertig · ⏳ Deployment auf VPS (Repo/Zugang nötig) · Docker-Build hier nicht prüfbar (Docker Hub 429) |
+| 2 | Paper-Trading-Worker, Spread-Messung, SQLite, Dashboard, Not-Aus, Docker/Compose | ✅ Code fertig · ⏳ Deployment auf VPS (GitHub-Verbindung + Coolify-Schritte, siehe `docs/DEPLOYMENT.md`) · Docker-Build hier nicht prüfbar (Docker Hub 429) |
 | 3 | Read-only-Schlüssel → Portfolioanalyse, Gebührenstufe, Steuer-Ledger mit echter Historie | ⏳ wartet auf Schlüssel oder CSV |
-| 4 | v0.2-Challenger implementieren (Hysterese, Maker-Einstieg, Vol-Targeting), Mehrfachtest-Korrektur (Deflated Sharpe) | ⏳ als Nächstes |
-| 5 | Benachrichtigungen (ntfy/Telegram), Tages-/Wochen-/Monatsberichte | Grundgerüst ✅, Kanal offen |
+| 4 | v0.2-Challenger (vorab registriert), Stabilitätsgitter für feste Parameter, Bonferroni-Hinweis, monatlicher Walk-Forward mit Champion-*Vorschlag* | ✅ erledigt (37 Tests grün) |
+| 5 | Tages-/Wochen-/Monatsberichte (Dashboard), Benachrichtigungskanal | ✅ Berichte · Kanal bewusst aus (keine Daten an Dritte), ntfy/Telegram vorbereitet |
 | 6 | Execution-Modul (Limit/Bracket, Idempotenz, Abgleich), separates Bot-Portfolio, Trade-Key | 🔒 erst nach Erfüllung Stufe 2 + Ihrer Freigabe |
 | 7 | Echtgeld mit 100 € | 🔒 nur nach ausdrücklicher Freigabe |
+
+Getroffene Betriebsentscheidungen (risikoärmste Option): siehe `docs/DEPLOYMENT.md`. Dashboard nicht öffentlich,
+Benachrichtigungen aus, Risiko 1 %/Trade, Freigrenzen-Warnung ab 80 %.
 
 ## 7. Erfolgskriterien
 

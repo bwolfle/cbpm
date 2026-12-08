@@ -21,7 +21,8 @@ from .metrics import compute
 from .research import EXIT_ALLOC, EXIT_GRID_1D, EXIT_GRID_4H
 from .store import Store
 from .strategies import (AdaptiveHybrid, Breakout, BuyAndHold, Cash, DailyTrend, GridTrading, MeanReversion,
-                         RegimeAllocation, TrendFollowing)
+                         RegimeAllocation, RegimeAllocationHyst, TrendFollowing, maker_variant)
+from . import reports
 
 STEP = GRANULARITY_SECONDS["FOUR_HOUR"]
 
@@ -31,7 +32,11 @@ def bots():
     return [(TrendFollowing().with_params(exits=EXIT_GRID_4H[1]), "4h"), (MeanReversion().with_params(exits=EXIT_GRID_4H[1]), "4h"),
             (Breakout().with_params(exits=EXIT_GRID_4H[1]), "4h"), (AdaptiveHybrid().with_params(exits=EXIT_GRID_4H[1]), "4h"),
             (GridTrading(), "4h"), (DailyTrend().with_params(exits=EXIT_GRID_1D[0]), "1D"),
-            (RegimeAllocation().with_params(exits=EXIT_ALLOC[0]), "1D"), (BuyAndHold(), "4h"), (Cash(), "4h")]
+            (RegimeAllocation().with_params(exits=EXIT_ALLOC[0]), "1D"),
+            (RegimeAllocationHyst().with_params(exits=EXIT_ALLOC[0]), "1D"),
+            (maker_variant(RegimeAllocationHyst().with_params(exits=EXIT_ALLOC[0]), "I2M_regime_hyst_maker", "I2M – I2 mit Maker-Einstieg (v0.2)"), "1D"),
+            (maker_variant(DailyTrend().with_params(exits=EXIT_GRID_1D[0]), "H2M_daily_trend_maker", "H2M – Daily Trend mit Maker-Einstieg (v0.2)"), "1D"),
+            (BuyAndHold(), "4h"), (Cash(), "4h")]
 
 
 class PaperRunner:
@@ -47,7 +52,8 @@ class PaperRunner:
                 df = cstore.load(pid, "FOUR_HOUR")
                 start = int(df.index[-1].timestamp()) + STEP
             except FileNotFoundError:
-                df, start = None, now - STEP * 2000
+                # Erststart: vollständige Historie (Regime braucht >= 200 Tageskerzen Vorlauf)
+                df, start = None, int(pd.Timestamp("2020-01-01", tz="UTC").timestamp())
             if start < now:
                 new = self.cli.candles(pid, "FOUR_HOUR", start, now)
                 df = new if df is None else pd.concat([df, new])
@@ -113,8 +119,32 @@ class PaperRunner:
         regimes = {pid: d4[pid].regime.iloc[-1] for pid in d4}
         self.db.put("paper", {"start": start, "last_bar": str(last_bar), "updated": time.time(), "regimes": regimes, "bots": snapshot})
         self.db.put("last_processed_bar", str(last_bar))
+        try:
+            reports.maybe_send(self.db)
+        except Exception as e:
+            self.db.event("warn", "report", f"Bericht fehlgeschlagen: {e}")
         self.db.put("status", {"state": "ok", "ts": time.time(), "last_bar": str(last_bar), "data_age_h": round(data_age_h, 2)})
         return {"processed": str(last_bar), "bots": len(snapshot)}
+
+
+def monthly_research(db: Store) -> None:
+    """Monatlicher Walk-Forward-Neulauf. Ändert NICHTS automatisch: ein neuer Champion wird nur vorgeschlagen."""
+    import os
+    from pathlib import Path
+    from .research import run_all
+    month = pd.Timestamp.now(tz="UTC").strftime("%Y-%m")
+    if os.environ.get("CBPM_MONTHLY_RESEARCH") != "1" or db.get("research_month") == month:
+        return
+    db.put("research_month", month)
+    old = db.get("champion") or {}
+    rep = run_all(Path(__file__).resolve().parents[1] / "reports", include_risk_variant=True)
+    new = rep["champion"]
+    db.put("champion", new)
+    db.event("info", "research", f"Monatlicher Walk-Forward abgeschlossen: Champion {new['key']}")
+    if old and old.get("key") != new["key"]:
+        msg = f"Vorgeschlagene Strategieänderung: {old.get('key')} → {new['key']}. {new['reason']} Keine automatische Umstellung – Freigabe erforderlich."
+        db.event("warn", "proposal", msg)
+        notify.send("cbpm: Strategievorschlag", msg, key=f"proposal-{month}", min_interval_s=0)
 
 
 def loop(interval_s: int = 900) -> None:
@@ -127,6 +157,7 @@ def loop(interval_s: int = 900) -> None:
             failures = 0
             if res.get("processed"):
                 r.db.event("info", "paper", f"Kerze {res['processed']} verarbeitet")
+                monthly_research(r.db)
         except Exception as e:
             failures += 1
             r.db.event("error", "paper", f"Zyklus fehlgeschlagen ({failures}x): {e}", {"tb": traceback.format_exc()[-2000:]})

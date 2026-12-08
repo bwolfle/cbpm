@@ -5,6 +5,8 @@ Der Code enthält keine Funktion, die echte Orders sendet.
 
 * Konzept, Befunde, Plan: [`docs/KONZEPT.md`](docs/KONZEPT.md)
 * Vorab festgelegte Freigabekriterien: [`docs/FREIGABEKRITERIEN.md`](docs/FREIGABEKRITERIEN.md)
+* Deployment & getroffene Entscheidungen: [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md)
+* Vorab registrierte v0.2-Hypothesen: [`docs/HYPOTHESEN_v0.2.md`](docs/HYPOTHESEN_v0.2.md)
 * Letzter Forschungsbericht: `reports/research_latest.json`
 
 ## Schnellstart (lokal)
@@ -12,7 +14,7 @@ Der Code enthält keine Funktion, die echte Orders sendet.
 ```bash
 pip install -r requirements-dev.txt
 python -m scripts.fetch_history --start 2020-01-01   # öffentliche Kerzen + Qualitätsbericht
-python -m pytest -q                                   # 34 Tests
+python -m pytest -q                                   # 37 Tests
 python -m cbpm research                               # Walk-Forward aller Bots (~10 min)
 python -m cbpm paper-once                             # ein Paper-Zyklus
 DASHBOARD_TOKEN=geheim python -m cbpm api             # http://localhost:8000

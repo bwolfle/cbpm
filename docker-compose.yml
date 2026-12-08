@@ -17,7 +17,11 @@ services:
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
     mem_limit: 384m
-    # Coolify/Traefik: Domain in Coolify setzen; zusätzlich BasicAuth-Middleware oder nur über VPN erreichbar machen.
+    # Sicherster Standard: NICHT öffentlich. Nur lokal auf dem VPS (Zugriff per SSH-Tunnel)
+    # oder auf die Tailscale-IP binden: BIND_IP=100.x.y.z (siehe docs/DEPLOYMENT.md).
+    # In Coolify KEINE Domain für diesen Dienst vergeben.
+    ports:
+      - "${BIND_IP:-127.0.0.1}:8000:8000"
   worker:
     build: .
     command: ["python", "-m", "cbpm", "worker"]
@@ -25,6 +29,7 @@ services:
     environment:
       - CBPM_DB=/app/data/cbpm.db
       - CBPM_INTERVAL_S=900
+      - CBPM_MONTHLY_RESEARCH=1
       - NTFY_URL=${NTFY_URL:-}
       - TELEGRAM_CHAT_ID=${TELEGRAM_CHAT_ID:-}
       - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN:-}

@@ -150,6 +150,9 @@ class Ledger:
             "hinweis": "Freigrenze gilt für ALLE privaten Veräußerungsgeschäfte des Jahres zusammen; andere Geschäfte (z. B. Gold, andere Börsen) sind hier nicht enthalten.",
         }
 
+    # Sicherheitspuffer: andere private Veräußerungsgeschäfte (außerhalb Coinbase) sind unbekannt.
+    FREIGRENZE_PUFFER = 0.8
+
     def simulate_sale(self, asset: str, qty: float, price_eur: float, ts: pd.Timestamp, fee_rate: float = 0.006) -> dict:
         """Steuerliche Vorabprüfung eines Verkaufs, ohne den Bestand zu verändern."""
         remaining, rows = qty, []
@@ -173,6 +176,8 @@ class Ledger:
             warnings.append("Anschaffungskosten teilweise unbekannt – Steuerwirkung nicht vollständig bestimmbar")
         if ys["net_gain_23_eur"] < ys["freigrenze_23"] <= new_total:
             warnings.append(f"Verkauf würde die Freigrenze von {ys['freigrenze_23']:.0f} € überschreiten → GESAMTER Jahresgewinn steuerpflichtig")
+        elif new_total >= self.FREIGRENZE_PUFFER * ys["freigrenze_23"] and ys["net_gain_23_eur"] < ys["freigrenze_23"]:
+            warnings.append(f"Jahresgewinn erreicht ≥ {self.FREIGRENZE_PUFFER:.0%} der Freigrenze – andere private Veräußerungsgewinne (außerhalb Coinbase) könnten zur Überschreitung führen")
         soon = [r for r in rows if r["taxable"] and 0 < r["days_to_tax_free"] <= 60]
         if soon:
             warnings.append(f"{len(soon)} Lot(s) werden in ≤ 60 Tagen steuerfrei – Verkauf ggf. verschieben")

@@ -48,7 +48,7 @@ def status():
     return {"version": __version__, "status": db.get("status", {}), "kill_switch": db.get("kill_switch", False),
             "mode": "PAPER (keine Echtgeld-Orders möglich)", "paper_start": db.get("paper_start"),
             "limits": RiskLimits().__dict__, "costs": CostModel().__dict__, "events": db.events(50),
-            "spreads_7d": db.spread_stats(7), "permissions": json.loads(json.dumps(Permissions.load(), default=lambda o: o.__dict__))}
+            "spreads_7d": db.spread_stats(7), "reports": db.get("reports", [])[-30:], "champion": db.get("champion"), "permissions": json.loads(json.dumps(Permissions.load(), default=lambda o: o.__dict__))}
 
 
 @app.get("/api/research", dependencies=[Depends(auth)])

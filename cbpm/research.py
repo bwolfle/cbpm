@@ -18,7 +18,11 @@ from .config import UNIVERSE, CostModel, RiskLimits
 from .data import store
 from .metrics import bootstrap_pvalue, by_regime, compute, max_drawdown
 from .strategies import (AdaptiveHybrid, Breakout, BuyAndHold, Cash, DailyTrend, GridTrading, MeanReversion,
-                         RegimeAllocation, TrendFollowing)
+                         RegimeAllocation, RegimeAllocationHyst, TrendFollowing, maker_variant)
+
+POST_HOC = ("I2", "I2M", "H2M")  # v0.2: historischer Test nur informativ
+INFO_ONLY = ("H5", "I5") + POST_HOC
+N_HYPOTHESES = 12
 
 EXIT_GRID_4H = [
     {},  # Startparameter des Nutzers (SL 2 %, TP 5 %, Trail 3/1,5 %, 72 h)
@@ -37,9 +41,10 @@ def load_data(products=UNIVERSE) -> dict[str, dict[str, pd.DataFrame]]:
     return {"4h": prepare(raw), "1D": prepare(resample_daily(raw), max_fill_bars=1, bar_seconds=86400)}
 
 
-def candidates(strat, exit_grid):
-    keys = list(strat.param_grid)
-    combos = [dict(zip(keys, v)) for v in itertools.product(*[strat.param_grid[k] for k in keys])] or [{}]
+def candidates(strat, exit_grid, grid: dict | None = None):
+    grid = strat.param_grid if grid is None else grid
+    keys = list(grid)
+    combos = [dict(zip(keys, v)) for v in itertools.product(*[grid[k] for k in keys])] or [{}]
     return [strat.with_params(params=c, exits=e) for c in combos for e in exit_grid]
 
 
@@ -88,7 +93,7 @@ def walk_forward(bt: Backtester, base, exit_grid, start="2021-01-01", min_trades
 
 
 def stability(bt: Backtester, base, exit_grid, start, end) -> dict:
-    cands = candidates(base, exit_grid)
+    cands = candidates(base, exit_grid, base.stability_grid or base.param_grid)
     rows = []
     for c in cands:
         r = bt.run(c, start, end)
@@ -172,6 +177,11 @@ def run_all(out_dir: Path, start="2021-01-01", include_risk_variant=True) -> dic
         (DailyTrend(), EXIT_GRID_1D, bt1, "1D", lim_1d),
         (RegimeAllocation(), EXIT_ALLOC, bt1, "1D", lim_1d),
     ]
+    specs += [
+        (RegimeAllocationHyst().with_params(exits=EXIT_ALLOC[0]), [EXIT_ALLOC[0]], bt1, "1D", lim_1d),
+        (maker_variant(RegimeAllocationHyst().with_params(exits=EXIT_ALLOC[0]), "I2M_regime_hyst_maker", "I2M – I2 mit Maker-Einstieg (v0.2)"), [EXIT_ALLOC[0]], bt1, "1D", lim_1d),
+        (maker_variant(DailyTrend().with_params(exits=EXIT_GRID_1D[0]), "H2M_daily_trend_maker", "H2M – Daily Trend mit Maker-Einstieg (v0.2)"), [EXIT_GRID_1D[0]], bt1, "1D", lim_1d),
+    ]
     if include_risk_variant:
         lim_hi = replace(lim_1d, risk_per_trade_pct=0.05)
         bt1hi = Backtester(data["1D"], limits=lim_hi, bar_seconds=86400)
@@ -185,11 +195,14 @@ def run_all(out_dir: Path, start="2021-01-01", include_risk_variant=True) -> dic
         ts = time.time()
         wf = walk_forward(bt, strat, eg, start)
         insample_end = "2022-01-01"  # Stabilität auf dem ersten Trainingsjahr + gesamter Periode
-        stab = stability(bt, strat, eg, start, None) if strat.param_grid else None
+        stab = stability(bt, strat, eg, start, None) if (strat.param_grid or strat.stability_grid) else None
         best_exits = eg[0]
         st_res = stress(data, strat, best_exits, tf, limits, start)
         phases = phase_drawdowns(wf["equity"], market_regime)
         ev = evaluate(wf, bh, cash, stab, st_res, phases)
+        ev["p_bonferroni"] = round(min(ev["p_value"] * N_HYPOTHESES, 1.0), 3)
+        ev["status"] = ("post-hoc (nur informativ, Freigabe nur über Forward-Daten ab 09.12.2026)" if strat.key.startswith(POST_HOC)
+                        else "Info-Variante (Risiko nicht freigegeben)" if strat.key.startswith(("H5", "I5")) else "regulär")
         results[strat.key] = {"label": strat.label, "timeframe": tf, "wf": wf, "stability": stab, "stress": st_res,
                               "phase_dd": phases, "evaluation": ev}
         print(f"{strat.key:24s} OOS {wf['metrics']['net_return_pct']:+7.2f}%  DD {wf['metrics']['max_drawdown_pct']:5.1f}%  "
@@ -200,12 +213,14 @@ def run_all(out_dir: Path, start="2021-01-01", include_risk_variant=True) -> dic
     champion = select_champion(results)
     report = serialize(results, champion, time.time() - t0)
     out_dir.mkdir(parents=True, exist_ok=True)
-    (out_dir / "research_latest.json").write_text(json.dumps(report, indent=1, ensure_ascii=False, default=str))
+    tmp = out_dir / "research_latest.json.tmp"
+    tmp.write_text(json.dumps(report, indent=1, ensure_ascii=False, default=str))
+    tmp.replace(out_dir / "research_latest.json")  # atomar
     return report
 
 
 def select_champion(results: dict) -> dict:
-    eligible = [(k, v) for k, v in results.items() if v.get("evaluation", {}).get("passed") and not k.startswith(("H5", "I5"))]
+    eligible = [(k, v) for k, v in results.items() if v.get("evaluation", {}).get("passed") and not k.startswith(INFO_ONLY)]
     if not eligible:
         return {"key": "G_cash", "reason": "Keine Strategie erfüllt alle vorab definierten Stufe-1-Kriterien → Nicht-Handeln (Cash) ist Champion."}
     k, v = max(eligible, key=lambda kv: (kv[1]["wf"]["metrics"]["sortino"], -kv[1]["wf"]["metrics"]["max_drawdown_pct"]))
