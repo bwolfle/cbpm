@@ -149,6 +149,14 @@ bzw. Dashboard → Strategien.
    1-%-Risikoregel kann es Positionen nur verkleinern.
 4. **Bestandsportfolio:** Analyse und Klassifizierung sind vorbereitet. Umschichtungen nur als Vorschlag,
    bevorzugt aus steuerfreien Lots, mit Prüfung der Freigrenze und der Reform 2027.
+   **Kapitalregel (Vorgabe vom 08.12.2026):** Es kommt kein neues Kapital hinzu. Auch nach Freigabe ist nur
+   **Tauschen** erlaubt: Jeder Kauf muss aus Erlösen eigener Verkäufe finanziert sein; EUR/USDC dienen nur als
+   Zwischenschritt oder Parkposition (z. B. Regime-Overlay). Auch das künftige Bot-Kapital entsteht nur durch Tausch
+   vorhandener Coins, nicht durch Einzahlung. Umgesetzt in `Permissions.may_buy` (Kauf ≤ verfügbare Erlöse),
+   `Ledger.simulate_swap` (Steuerwirkung + neue Haltefrist) und der Risk-Engine-Prüfung `self_financed`.
+   Folge: Jeder Tausch ist steuerlich eine Veräußerung. Ihre Bestände sind heute zu 96–100 % steuerfrei; nach einem
+   Tausch läuft für den neuen Coin wieder ein Jahr Haltefrist. Tausch-Vorschläge müssen diesen Nachteil also
+   klar übertreffen.
 5. **Ihre Entscheidung, sobald Echtgeld ansteht:** das Risikobudget pro Trade. Bei 1 % ist das System sicher,
    aber renditeschwach. Höhere Werte steigern Rendite *und* Drawdown etwa proportional (siehe I*).
 

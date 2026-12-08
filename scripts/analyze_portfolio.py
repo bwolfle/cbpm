@@ -155,6 +155,9 @@ def main() -> None:
     ledger.warnings = warnings + [w for w in ledger.warnings if w not in warnings]
     res = analyze(balances, ledger if txs else None, prices, daily, vol24)
     res["fee_tier"] = fee_info
+    res["capital_policy"] = {"new_capital_allowed": False, "funding": "self_financed",
+                             "text": "Kein neues Kapital: nach Freigabe nur Tausch, Käufe nur aus eigenen Verkaufserlösen. "
+                                     "Jeder Tausch ist steuerlich eine Veräußerung; für den neuen Coin beginnt die Haltefrist neu."}
     res["priced_via"] = priced_via
     res["unpriced"] = unpriced
     db = Store()
@@ -163,6 +166,7 @@ def main() -> None:
     t = res.get("tax") or {}
     print("\n=== ÜBERSICHT ===")
     print(f"Gesamtwert (bewertbar): {res['total_value_eur']:.2f} €")
+    print("Kapitalregel: kein neues Kapital – nach Freigabe nur Tausch (Käufe nur aus eigenen Verkaufserlösen)")
     if fee_info:
         print(f"Gebührenstufe: Maker {fee_info.get('maker_fee_rate')} · Taker {fee_info.get('taker_fee_rate')}"
               f" · Stufe {fee_info.get('pricing_tier', '?')}")

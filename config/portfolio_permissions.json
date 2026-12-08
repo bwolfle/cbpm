@@ -1,4 +1,9 @@
 {
   "frozen": true,
+  "capital": {
+    "new_capital_allowed": false,
+    "funding": "self_financed",
+    "swap_via": ["EUR", "USDC"]
+  },
   "coins": {}
 }

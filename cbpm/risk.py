@@ -148,6 +148,8 @@ class RiskEngine:
         week_pnl = st.equity / st.week_start_equity - 1 if st.week_start_equity else 0
         req("daily_loss", day_pnl > -self.L.daily_loss_limit_pct, f"Tagesverlustlimit erreicht ({day_pnl:.2%})")
         req("weekly_loss", week_pnl > -self.L.weekly_loss_limit_pct, f"Wochenverlustlimit erreicht ({week_pnl:.2%})")
+        # Kein neues Kapital: Käufe nur aus vorhandenem freien Kapital (Erlöse), niemals Einzahlung/Kredit
+        req("self_financed", st.cash > 0, "kein freies Kapital – Kauf nur aus eigenen Verkaufserlösen (keine Einzahlungen)")
         req("price_valid", o.price > 0 and pd.notna(o.price), "ungültiger Preis")
         req("stop_valid", 0 < o.stop_dist_pct < 0.5, "ungültiger Stop-Abstand")
         req("volatility", o.bar_move_pct <= self.L.max_bar_move_pct, f"extreme Kerze ({o.bar_move_pct:.1%})")

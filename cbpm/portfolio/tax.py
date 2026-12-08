@@ -233,6 +233,22 @@ class Ledger:
                 "tax_free_qty": sum(r["qty"] for r in rows if not r["taxable"]),
                 "year_gain_after_eur": round(new_total, 2), "warnings": warnings}
 
+    def simulate_swap(self, from_asset: str, qty: float, from_price_eur: float, to_asset: str, to_price_eur: float,
+                      ts: pd.Timestamp, fee_rate: float = 0.006) -> dict:
+        """Tausch A→B (einzige erlaubte Aktion im Bestandsportfolio): steuerlich Veräußerung von A + Neuanschaffung von B.
+        Die Gebühr fällt je Seite an (bei Weg über EUR/USDC zweimal)."""
+        sale = self.simulate_sale(from_asset, qty, from_price_eur, ts, fee_rate)
+        proceeds = sum(r["qty"] for r in sale["lots"]) * from_price_eur * (1 - fee_rate)
+        to_qty = proceeds * (1 - fee_rate) / to_price_eur if to_price_eur > 0 else 0.0
+        new_free = ts + pd.DateOffset(years=1) + pd.Timedelta(days=1)
+        warnings = list(sale["warnings"])
+        if sale["tax_free_qty"] > 0:
+            warnings.append(f"{sale['tax_free_qty']:.8g} {from_asset} sind bereits steuerfrei – nach dem Tausch beginnt für "
+                            f"{to_asset} eine NEUE Haltefrist (steuerfrei erst ab {new_free.date()})")
+        return {**sale, "to_asset": to_asset, "to_qty": to_qty, "to_value_eur": round(to_qty * to_price_eur, 2),
+                "fees_eur": round(qty * from_price_eur - to_qty * to_price_eur, 2),
+                "to_tax_free_from": str(new_free.date()), "warnings": warnings, "new_capital_eur": 0.0}
+
     def export_rows(self) -> list[dict]:
         rows = [{**asdict(d), "ts": str(d.ts), "acquired": str(d.acquired), "art": "Veräußerung §23"} for d in self.disposals]
         rows += [{"ts": str(i["ts"]), "asset": i["asset"], "qty": i["qty"], "proceeds_eur": i["eur"], "art": i["kind"]} for i in self.income]

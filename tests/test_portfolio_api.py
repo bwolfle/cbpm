@@ -127,3 +127,31 @@ def test_eth2_migration_reward_and_dedupe():
     assert led.lots["AMP"][0].cost_eur == 1 and any(i["asset"] == "AMP" and i["kind"].startswith("§22 Nr.3 Prämie") for i in led.income)
     xlm_w = [w for w in led.warnings if w.startswith("XLM:")]
     assert len(xlm_w) == 1 and "steuerfrei" in xlm_w[0]
+
+
+def test_capital_policy_swap_only(tmp_path):
+    import pandas as pd
+    from cbpm.portfolio.permissions import Permissions
+    from cbpm.portfolio.tax import Ledger, Tx
+    p = Permissions.load(tmp_path / "missing.json")
+    assert p.frozen and not p.capital.new_capital_allowed  # sicherer Standard auch ohne Datei
+    assert not p.may_buy("ETH", 10, 100)[0]  # eingefroren
+    p.frozen = False
+    assert not p.may_buy("ETH", 50, 20)[0]  # über Verkaufserlöse hinaus = neues Kapital
+    assert p.may_buy("ETH", 20, 20)[0]
+    p.save(tmp_path / "p.json")
+    assert Permissions.load(tmp_path / "p.json").capital.swap_via == ("EUR", "USDC")
+    led = Ledger().process([Tx(pd.Timestamp("2022-01-01", tz="UTC"), "BUY", "BTC", 0.01, 300.0)])
+    sw = led.simulate_swap("BTC", 0.01, 80000, "ETH", 2500, pd.Timestamp("2026-12-08", tz="UTC"), 0.005)
+    assert sw["new_capital_eur"] == 0 and sw["taxable_gain_eur"] == 0
+    assert sw["to_value_eur"] < 800 and sw["to_tax_free_from"] == "2027-12-09"
+    assert any("NEUE Haltefrist" in w for w in sw["warnings"])
+
+
+def test_risk_engine_no_buy_without_cash():
+    import pandas as pd
+    from cbpm.config import CostModel, RiskLimits
+    from cbpm.risk import OrderIntent, RiskEngine, RiskState
+    st = RiskState(equity=100, cash=0, peak_equity=100, day_start_equity=100, week_start_equity=100)
+    d = RiskEngine(RiskLimits(), CostModel()).check(st, OrderIntent("BTC-EUR", "BUY", pd.Timestamp("2026-12-08", tz="UTC"), 80000, 0.02, "x1", "t"))
+    assert not d.approved and not d.checks["self_financed"]
