@@ -16,7 +16,7 @@ from pydantic import BaseModel
 
 from .. import __version__
 from ..broker.auth import _read_secret
-from ..config import CostModel, RiskLimits
+from ..config import CostModel, RiskLimits, costs_from_fee_tier  # noqa: F401
 from ..portfolio.permissions import Permissions
 from ..store import Store
 
@@ -47,14 +47,25 @@ def health():
 def status():
     return {"version": __version__, "status": db.get("status", {}), "kill_switch": db.get("kill_switch", False),
             "mode": "PAPER (keine Echtgeld-Orders möglich)", "paper_start": db.get("paper_start"),
-            "limits": RiskLimits().__dict__, "costs": CostModel().__dict__, "events": db.events(50),
+            "limits": RiskLimits().__dict__, "costs": costs_from_fee_tier((db.get("portfolio_analysis") or {}).get("fee_tier")).__dict__, "events": db.events(50),
             "spreads_7d": db.spread_stats(7), "reports": db.get("reports", [])[-30:], "champion": db.get("champion"), "permissions": json.loads(json.dumps(Permissions.load(), default=lambda o: o.__dict__))}
+
+
+def _generated(p: Path) -> str:
+    try:
+        with p.open() as f:
+            head = f.read(200)
+        return head.split('"generated": "', 1)[1].split('"', 1)[0]
+    except Exception:
+        return ""
 
 
 @app.get("/api/research", dependencies=[Depends(auth)])
 def research():
-    p = ROOT / "reports" / "research_latest.json"
-    if not p.exists():
+    # Neuester Bericht gewinnt: Volume (monatlicher Lauf im Worker) oder mit dem Image ausgelieferter Bericht.
+    cands = [q for q in (ROOT / "reports" / "research_latest.json", ROOT / "reports_seed" / "research_latest.json") if q.exists()]
+    p = max(cands, key=_generated, default=None)
+    if p is None:
         raise HTTPException(404, "Noch kein Forschungsbericht – scripts/run_research.py ausführen")
     return FileResponse(p, media_type="application/json")
 

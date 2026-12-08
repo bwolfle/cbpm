@@ -8,6 +8,8 @@ COPY cbpm ./cbpm
 COPY scripts ./scripts
 COPY config ./config
 COPY reports ./reports
+# Kopie außerhalb des Volumes: ein neuer Bericht im Image wird so auch nach Redeploy angezeigt
+COPY reports ./reports_seed
 RUN mkdir -p /app/data && chown -R cbpm:cbpm /app/data /app/reports /app/config
 USER cbpm
 EXPOSE 8000
