@@ -91,3 +91,39 @@ def test_costs_from_fee_tier():
     assert (c.maker_fee, c.taker_fee) == (0.0025, 0.005)
     assert costs_from_fee_tier(None) == CostModel()
     assert costs_from_fee_tier({"maker_fee_rate": "0.5", "taker_fee_rate": "0.9"}) == CostModel()  # unplausibel
+
+
+def _v2(typ, amt, cur, eur, ts, tid, **extra):
+    return {"id": tid, "type": typ, "amount": {"amount": str(amt), "currency": cur},
+            "native_amount": {"amount": str(eur), "currency": "EUR"}, "created_at": ts, **extra}
+
+
+def test_eth2_migration_reward_and_dedupe():
+    from collections import Counter
+    from scripts.analyze_portfolio import v2_to_tx
+    from cbpm.portfolio.tax import Ledger
+    raw = [
+        _v2("buy", "0.01", "ETH", "20", "2023-01-01T00:00:00Z", "a"),
+        _v2("staking_transfer", "-0.01", "ETH", "20", "2023-01-02T00:00:00Z", "b"),
+        _v2("staking_transfer", "0.01", "ETH2", "20", "2023-01-02T00:00:00Z", "c"),
+        _v2("staking_reward", "0.0002", "ETH2", "0.4", "2023-02-01T00:00:00Z", "d"),
+        _v2("retail_eth2_deprecation", "-0.0102", "ETH2", "30", "2024-01-01T00:00:00Z", "e"),
+        _v2("retail_eth2_deprecation", "0.0102", "ETH", "30", "2024-01-01T00:00:00Z", "f"),
+        _v2("buy", "10", "MATIC", "8", "2023-03-01T00:00:00Z", "g"),
+        _v2("asset_migration", "-10", "MATIC", "5", "2024-09-10T00:00:00Z", "h"),
+        _v2("asset_migration", "10", "POL", "5", "2024-09-10T00:00:00Z", "i"),
+        _v2("send", "19.5", "AMP", "1", "2021-11-18T00:00:00Z", "j", details={"subtitle": "From Coinbase Earn"}),
+        _v2("tx", "3", "XLM", "1", "2021-11-18T00:00:00Z", "k"),
+    ]
+    unknown = Counter()
+    txs = [x for x in (v2_to_tx(t, unknown) for t in raw) if x]
+    assert not unknown
+    led = Ledger().process(txs)
+    eth = sum(l.qty for l in led.lots["ETH"])
+    assert abs(eth - 0.0102) < 1e-12  # ETH2 vollständig in ETH aufgegangen
+    pol = led.lots["POL"]
+    assert abs(sum(l.qty for l in pol) - 10) < 1e-9 and str(pol[0].acquired.date()) == "2023-03-01" and pol[0].cost_eur == 8
+    assert not led.lots["MATIC"] and not led.disposals
+    assert led.lots["AMP"][0].cost_eur == 1 and any(i["asset"] == "AMP" and i["kind"].startswith("§22 Nr.3 Prämie") for i in led.income)
+    xlm_w = [w for w in led.warnings if w.startswith("XLM:")]
+    assert len(xlm_w) == 1 and "steuerfrei" in xlm_w[0]

@@ -115,23 +115,24 @@ def phase_drawdowns(eq: pd.Series, regime: pd.Series) -> dict:
     return out
 
 
-def stress(data, base, exits, tf: str, limits: RiskLimits, start: str) -> dict:
+def stress(data, base, exits, tf: str, limits: RiskLimits, start: str, costs: CostModel | None = None) -> dict:
+    costs = costs or CostModel()
     bars = 14400 if tf == "4h" else 86400
     d = data[tf]
     s = base.with_params(exits=exits)
     scen = {
-        "Basis": CostModel(),
-        "Gebühren x2": CostModel(maker_fee=0.008, taker_fee=0.012),
-        "Slippage x4": CostModel(slippage=0.002),
-        "EU-Tarif 0,25/0,50": CostModel(maker_fee=0.0025, taker_fee=0.005),
-        "Maker-Einstieg": CostModel(entry_is_maker=True),
+        "Basis": costs,
+        "Gebühren x2": replace(costs, maker_fee=costs.maker_fee * 2, taker_fee=costs.taker_fee * 2),
+        "Slippage x4": replace(costs, slippage=costs.slippage * 4),
+        "Standard 0,40/0,60": replace(costs, maker_fee=0.004, taker_fee=0.006),
+        "Maker-Einstieg": replace(costs, entry_is_maker=True),
     }
     out = {}
     for name, c in scen.items():
         r = Backtester(d, costs=c, limits=limits, bar_seconds=bars).run(s, start)
         m = compute(r.equity, r.trades_df(), r.exposure, 100.0)
         out[name] = {k: m.get(k) for k in ("net_return_pct", "max_drawdown_pct", "trades", "profit_factor")}
-    bt = Backtester(d, limits=limits, bar_seconds=bars)
+    bt = Backtester(d, costs=costs, limits=limits, bar_seconds=bars)
     crises = {"COVID-Crash 2020-03": ("2020-02-15", "2020-04-15"), "LUNA 2022-05": ("2022-04-20", "2022-06-30"),
               "FTX 2022-11": ("2022-10-25", "2022-12-31"), "Aug 2024": ("2024-07-20", "2024-08-31")}
     for name, (a, b) in crises.items():
@@ -160,13 +161,15 @@ def evaluate(wf: dict, bh: dict, cash: dict, stab: dict | None, stress_res: dict
     return {"criteria": c, "passed": all(c.values()), "n_passed": sum(c.values()), "p_value": round(pval, 3)}
 
 
-def run_all(out_dir: Path, start="2021-01-01", include_risk_variant=True) -> dict:
+def run_all(out_dir: Path, start="2021-01-01", include_risk_variant=True, costs: CostModel | None = None) -> dict:
+    """costs: tatsächliche Gebührenstufe des Kontos (aus der Portfolioanalyse); Standard = CostModel()."""
     t0 = time.time()
+    costs = costs or CostModel()
     data = load_data()
     lim = RiskLimits()
     lim_1d = replace(lim, pause_bars_after_losses=2)
-    bt4 = Backtester(data["4h"], limits=lim)
-    bt1 = Backtester(data["1D"], limits=lim_1d, bar_seconds=86400)
+    bt4 = Backtester(data["4h"], costs=costs, limits=lim)
+    bt1 = Backtester(data["1D"], costs=costs, limits=lim_1d, bar_seconds=86400)
     market_regime = data["4h"]["BTC-EUR"].regime
     specs = [
         (TrendFollowing(), EXIT_GRID_4H, bt4, "4h", lim),
@@ -184,7 +187,7 @@ def run_all(out_dir: Path, start="2021-01-01", include_risk_variant=True) -> dic
     ]
     if include_risk_variant:
         lim_hi = replace(lim_1d, risk_per_trade_pct=0.05)
-        bt1hi = Backtester(data["1D"], limits=lim_hi, bar_seconds=86400)
+        bt1hi = Backtester(data["1D"], costs=costs, limits=lim_hi, bar_seconds=86400)
         h = DailyTrend(); h.key, h.label = "H5_daily_trend_risk5", "H* – Daily Trend, 5 % Risiko (nur Info, nicht freigegeben)"
         i = RegimeAllocation(); i.key, i.label = "I5_regime_alloc_risk5", "I* – Regime-Allokation, 5 % Risiko (nur Info, nicht freigegeben)"
         specs += [(h, EXIT_GRID_1D, bt1hi, "1D", lim_hi), (i, EXIT_ALLOC, bt1hi, "1D", lim_hi)]
@@ -197,7 +200,7 @@ def run_all(out_dir: Path, start="2021-01-01", include_risk_variant=True) -> dic
         insample_end = "2022-01-01"  # Stabilität auf dem ersten Trainingsjahr + gesamter Periode
         stab = stability(bt, strat, eg, start, None) if (strat.param_grid or strat.stability_grid) else None
         best_exits = eg[0]
-        st_res = stress(data, strat, best_exits, tf, limits, start)
+        st_res = stress(data, strat, best_exits, tf, limits, start, costs)
         phases = phase_drawdowns(wf["equity"], market_regime)
         ev = evaluate(wf, bh, cash, stab, st_res, phases)
         ev["p_bonferroni"] = round(min(ev["p_value"] * N_HYPOTHESES, 1.0), 3)
@@ -211,7 +214,7 @@ def run_all(out_dir: Path, start="2021-01-01", include_risk_variant=True) -> dic
         m = results[k]["wf"]["metrics"]
         print(f"{k:24s} OOS {m['net_return_pct']:+7.2f}%  DD {m['max_drawdown_pct']:5.1f}%")
     champion = select_champion(results)
-    report = serialize(results, champion, time.time() - t0)
+    report = serialize(results, champion, time.time() - t0, costs)
     out_dir.mkdir(parents=True, exist_ok=True)
     tmp = out_dir / "research_latest.json.tmp"
     tmp.write_text(json.dumps(report, indent=1, ensure_ascii=False, default=str))
@@ -227,7 +230,7 @@ def select_champion(results: dict) -> dict:
     return {"key": k, "reason": f"Erfüllt alle Kriterien, höchste OOS-Sortino ({v['wf']['metrics']['sortino']})."}
 
 
-def serialize(results: dict, champion: dict, secs: float) -> dict:
+def serialize(results: dict, champion: dict, secs: float, costs: CostModel | None = None) -> dict:
     bots = {}
     for k, v in results.items():
         wf = v["wf"]
@@ -243,6 +246,6 @@ def serialize(results: dict, champion: dict, secs: float) -> dict:
         }
     return {"generated": pd.Timestamp.now(tz="UTC").isoformat(), "runtime_s": round(secs), "method": {
         "walk_forward": "Training 365 Tage, Test 91 Tage, Schritt 91 Tage, Testfenster verkettet (Out-of-Sample)",
-        "costs": CostModel().__dict__, "limits": RiskLimits().__dict__, "universe": UNIVERSE,
+        "costs": (costs or CostModel()).__dict__, "limits": RiskLimits().__dict__, "universe": UNIVERSE,
         "execution": "Signal am Kerzenschluss, Ausführung zur nächsten Eröffnung; Stop vor TP bei Doppeltreffer"},
         "champion": champion, "bots": bots}

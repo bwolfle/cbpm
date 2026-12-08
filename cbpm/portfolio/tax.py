@@ -35,7 +35,7 @@ def freigrenze_23(year: int) -> float:
 @dataclass
 class Tx:
     ts: pd.Timestamp
-    kind: str  # BUY SELL STAKING_REWARD RECEIVE SEND FIAT_DEPOSIT FIAT_WITHDRAWAL
+    kind: str  # BUY SELL STAKING_REWARD RECEIVE SEND MIGRATE_OUT MIGRATE_IN FIAT_DEPOSIT FIAT_WITHDRAWAL
     asset: str
     qty: float
     eur_value: float | None  # Marktwert/Kaufpreis in EUR ohne Gebühr; None = unbekannt
@@ -81,7 +81,10 @@ class Ledger:
 
     # ---------- Verarbeitung
     def process(self, txs: list[Tx]) -> "Ledger":
-        for t in sorted(txs, key=lambda x: x.ts):
+        order = {"MIGRATE_OUT": 0, "MIGRATE_IN": 1}  # bei gleichem Zeitstempel erst Abgang, dann Zugang
+        pending: list[Lot] = []  # aus einer Token-Umstellung abgegebene Lots, warten auf den Zugang
+        unknown_in: dict[str, list[Tx]] = defaultdict(list)
+        for t in sorted(txs, key=lambda x: (x.ts, order.get(x.kind, 2))):
             if t.asset == "EUR":
                 continue
             if t.kind == "BUY":
@@ -90,17 +93,59 @@ class Ledger:
             elif t.kind == "STAKING_REWARD":
                 if t.eur_value is None:
                     self.warnings.append(f"{t.ts.date()} {t.asset}: Staking-Reward ohne EUR-Wert")
-                self.income.append({"ts": t.ts, "asset": t.asset, "qty": t.qty, "eur": t.eur_value, "kind": "§22 Nr.3 Staking"})
-                self.lots[t.asset].append(Lot(t.asset, t.ts, t.qty, t.eur_value, "Staking-Reward", t.ref))
+                label = "§22 Nr.3 Prämie (Coinbase Earn o. ä.)" if t.note == "reward" else "§22 Nr.3 Staking"
+                self.income.append({"ts": t.ts, "asset": t.asset, "qty": t.qty, "eur": t.eur_value, "kind": label})
+                self.lots[t.asset].append(Lot(t.asset, t.ts, t.qty, t.eur_value, "Prämie" if t.note == "reward" else "Staking-Reward", t.ref))
             elif t.kind == "RECEIVE":
-                self.warnings.append(f"{t.ts.date()} {t.asset}: Eingang {t.qty} ohne bekannte Anschaffungskosten – bitte Herkunft/Kaufbeleg ergänzen")
+                unknown_in[t.asset].append(t)
                 self.lots[t.asset].append(Lot(t.asset, t.ts, t.qty, None, "Eingang (Herkunft unbekannt)", t.ref))
+            elif t.kind == "MIGRATE_OUT":
+                pending.extend(self._take_lots(t))
+            elif t.kind == "MIGRATE_IN":
+                if not pending:
+                    unknown_in[t.asset].append(t)
+                    self.lots[t.asset].append(Lot(t.asset, t.ts, t.qty, None, "Token-Umstellung (Herkunft unbekannt)", t.ref))
+                    continue
+                total = sum(l.qty for l in pending)
+                for l in pending:  # Mengenverhältnis der Umstellung übernehmen, Anschaffungsdatum/-kosten bleiben
+                    self.lots[t.asset].append(Lot(t.asset, l.acquired, t.qty * l.qty / total, l.cost_eur,
+                                                  f"Token-Umstellung von {l.asset}", l.ref))
+                self.warnings.append(f"{t.ts.date()} Token-Umstellung {pending[0].asset}→{t.asset}: Anschaffungsdaten übernommen "
+                                     "(nicht als Veräußerung gewertet – steuerlich mit Berater bestätigen)")
+                pending = []
             elif t.kind == "SEND":
                 self._consume(t, disposal=False)
                 self.warnings.append(f"{t.ts.date()} {t.asset}: Ausgang {t.qty} als Transfer (keine Veräußerung) behandelt – prüfen")
             elif t.kind == "SELL":
                 self._consume(t, disposal=True)
+        for asset, ins in unknown_in.items():  # zusammengefasst statt einer Zeile je Eingang
+            qty = sum(t.qty for t in ins)
+            last = max(t.ts for t in ins)
+            free = last + pd.DateOffset(years=1) + pd.Timedelta(days=1) <= pd.Timestamp.now(tz=last.tz)
+            dates = sorted({str(t.ts.date()) for t in ins})
+            span = dates[0] if len(dates) == 1 else f"{dates[0]} bis {dates[-1]}"
+            self.warnings.append(f"{asset}: {len(ins)} Eingang/Eingänge ({qty:.8g}, {span}) ohne bekannte Anschaffungskosten"
+                                 + (" – Haltefrist abgelaufen, bei Verkauf steuerfrei; Kosten nur für die Dokumentation relevant"
+                                    if free else " – bitte Herkunft/Kaufbeleg ergänzen (Gewinn sonst nicht ermittelbar)"))
         return self
+
+    def _take_lots(self, t: Tx) -> list[Lot]:
+        """Entnimmt t.qty FIFO als Lots (für Token-Umstellungen), ohne Veräußerung."""
+        out, remaining, q = [], t.qty, self.lots[t.asset]
+        while remaining > 1e-12 and q:
+            lot = q[0]
+            take = min(remaining, lot.qty)
+            cost = None if lot.cost_eur is None else lot.cost_eur * take / lot.qty
+            out.append(Lot(lot.asset, lot.acquired, take, cost, lot.source, lot.ref))
+            if cost is not None:
+                lot.cost_eur -= cost
+            lot.qty -= take
+            remaining -= take
+            if lot.qty <= 1e-12:
+                q.popleft()
+        if remaining > 1e-12:
+            out.append(Lot(t.asset, t.ts, remaining, None, "Umstellung ohne bekannten Bestand", t.ref))
+        return out
 
     def _consume(self, t: Tx, disposal: bool) -> None:
         remaining = t.qty

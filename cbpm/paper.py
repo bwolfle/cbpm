@@ -133,13 +133,15 @@ def monthly_research(db: Store) -> None:
     """Monatlicher Walk-Forward-Neulauf. Ändert NICHTS automatisch: ein neuer Champion wird nur vorgeschlagen."""
     import os
     from pathlib import Path
+    from .config import costs_from_fee_tier
     from .research import run_all
     month = pd.Timestamp.now(tz="UTC").strftime("%Y-%m")
     if os.environ.get("CBPM_MONTHLY_RESEARCH") != "1" or db.get("research_month") == month:
         return
     db.put("research_month", month)
     old = db.get("champion") or {}
-    rep = run_all(Path(__file__).resolve().parents[1] / "reports", include_risk_variant=True)
+    rep = run_all(Path(__file__).resolve().parents[1] / "reports", include_risk_variant=True,
+                  costs=costs_from_fee_tier((db.get("portfolio_analysis") or {}).get("fee_tier")))
     new = rep["champion"]
     db.put("champion", new)
     db.event("info", "research", f"Monatlicher Walk-Forward abgeschlossen: Champion {new['key']}")

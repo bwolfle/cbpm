@@ -25,14 +25,26 @@ from cbpm.store import Store
 V2_SIGNED_TRADE = {"trade", "advanced_trade_fill", "retail_simple_dust"}  # Tausch/Fill/Dust: + = Kauf, - = Verkauf
 V2_INCOME = {"staking_reward", "inflation_reward", "interest", "earn_payout", "incentives_rewards_payout", "reward"}
 V2_INTERNAL = {"exchange_deposit", "exchange_withdrawal", "pro_deposit", "pro_withdrawal", "vault_withdrawal", "vault_deposit",
-               "staking_transfer", "unstaking_transfer", "transfer", "fiat_deposit", "fiat_withdrawal", "request"}
+               "staking_transfer", "unstaking_transfer", "transfer", "fiat_deposit", "fiat_withdrawal", "request",
+               "retail_eth2_deprecation"}  # ETH2→ETH-Umstellung: nach Alias ETH2=ETH ein reiner Umbuchungsvorgang
+V2_SEND_LIKE = {"send", "tx"}  # On-Chain-Ein-/Ausgänge (tx = Altformat)
+V2_MIGRATION = {"asset_migration"}  # Token-Umstellung 1:1 (z. B. MATIC→POL): Lots inkl. Haltefrist werden übertragen
+ASSET_ALIAS = {"ETH2": "ETH"}  # gestaktes ETH2 ist wirtschaftlich ETH (Coinbase hat ETH2 in ETH zurückgeführt)
+
+
+def _is_reward(t: dict) -> bool:
+    """Eingänge von Coinbase selbst (Coinbase Earn/Lernprämien, Kampagnen) sind Einkünfte, kein Kauf unbekannter Herkunft."""
+    d = t.get("details") or {}
+    frm = t.get("from") or {}
+    text = " ".join(str(x) for x in (t.get("description"), d.get("title"), d.get("subtitle"), d.get("header"), frm.get("name"))).lower()
+    return any(k in text for k in ("coinbase earn", "earn", "reward", "prämie", "belohnung"))
 
 
 def v2_to_tx(t: dict, unknown: Counter | None = None) -> Tx | None:
     """Wandelt eine v2-Transaktion in ein Tx-Objekt; None für interne/Fiat-Vorgänge. Unbekannte Typen werden gezählt."""
     typ = t.get("type", "")
     amt = float(t["amount"]["amount"])
-    asset = t["amount"]["currency"]
+    asset = ASSET_ALIAS.get(t["amount"]["currency"], t["amount"]["currency"])
     if amt == 0 or asset == "EUR" or typ in V2_INTERNAL:
         return None
     native = t.get("native_amount") or {}
@@ -44,8 +56,12 @@ def v2_to_tx(t: dict, unknown: Counter | None = None) -> Tx | None:
         kind = "SELL"
     elif typ in V2_INCOME:
         kind = "STAKING_REWARD"
-    elif typ == "send":
+    elif typ in V2_SEND_LIKE:
+        if amt > 0 and _is_reward(t):
+            return Tx(ts, "STAKING_REWARD", asset, abs(amt), eur, 0.0, t.get("id", ""), "reward")
         kind = "RECEIVE" if amt > 0 else "SEND"
+    elif typ in V2_MIGRATION:
+        kind = "MIGRATE_IN" if amt > 0 else "MIGRATE_OUT"
     else:
         if unknown is not None:
             unknown[typ] += 1
@@ -72,8 +88,13 @@ def collect_from_api(cli) -> tuple[dict, list[Tx], list[str], dict | None]:
     warnings: list[str] = []
     v2acc = cli.v2_accounts()
     print(f"{len(v2acc)} Konten, lade Historie …", flush=True)
+    seen: set[str] = set()
     for acc in v2acc:
         for t in cli.v2_transactions(acc["id"]):
+            tid = t.get("id")
+            if tid and tid in seen:  # doppelte Lieferung durch Paginierung/Konten nicht doppelt zählen
+                continue
+            seen.add(tid)
             tx = v2_to_tx(t, unknown)
             if tx:
                 txs.append(tx)
