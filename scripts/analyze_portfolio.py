@@ -81,7 +81,7 @@ def collect_from_api(cli) -> tuple[dict, list[Tx], list[str], dict | None]:
         warnings.append(f"{n}× unbekannter Transaktionstyp '{typ}' nicht berücksichtigt – bitte prüfen (ggf. CSV-Import)")
     if any(tx.eur_value is None for tx in txs):
         warnings.append(f"{sum(tx.eur_value is None for tx in txs)} Transaktionen ohne EUR-Wert (andere Kontowährung) – Anschaffungskosten dort unbekannt")
-    warnings.append("Hinweis: v2-Käufe enthalten die Gebühr nicht separat; Anschaffungskosten ggf. leicht zu niedrig (konservativ für Verlust, nicht für Gewinn) – mit CSV-Bericht abgleichen")
+    warnings.append("Hinweis: v2-Käufe enthalten die Gebühr nicht separat; Anschaffungskosten dadurch eher zu niedrig, Gewinne eher zu hoch ausgewiesen (steuerlich vorsichtig) – für die Steuererklärung mit CSV-Bericht abgleichen")
     print(f"{len(txs)} steuerlich relevante Transaktionen gelesen", flush=True)
     return balances, txs, warnings, fee_info
 
@@ -107,23 +107,53 @@ def main() -> None:
         balances, txs, warnings, fee_info = collect_from_api(cli)
     ledger = Ledger().process(txs)
     ledger.warnings = warnings + ledger.warnings
-    products = {p["product_id"]: p for p in pub.products("EUR")}
-    prices, vol24, daily = {}, {}, {}
+    # Bewertung: EUR-Paar bevorzugt, sonst USDC/USD-Paar × USDC-EUR-Kurs (als "über USD bewertet" markiert)
+    all_products = {p["product_id"]: p for p in pub._get("/market/products", {"product_type": "SPOT"})["products"]
+                    if not p.get("trading_disabled")}
+    usdc_eur = float(all_products["USDC-EUR"]["price"]) if "USDC-EUR" in all_products else None
+    prices, vol24, daily, priced_via = {}, {}, {}, {}
     now = int(pd.Timestamp.now(tz="UTC").timestamp()) // 86400 * 86400
     for asset in list(balances) + ["BTC"]:
         pid = f"{asset}-EUR"
-        if pid in products:
-            prices[asset] = float(products[pid]["price"])
-            vol24[pid] = float(products[pid].get("approximate_quote_24h_volume") or 0)
+        if pid in all_products and float(all_products[pid].get("price") or 0) > 0:
+            prices[asset] = float(all_products[pid]["price"])
+            vol24[pid] = float(all_products[pid].get("approximate_quote_24h_volume") or 0)
             daily[pid] = pub.candles(pid, "ONE_DAY", now - 86400 * 400, now)
+            continue
+        for q in ("USDC", "USD"):
+            alt = f"{asset}-{q}"
+            if alt in all_products and usdc_eur and float(all_products[alt].get("price") or 0) > 0:
+                prices[asset] = float(all_products[alt]["price"]) * usdc_eur
+                priced_via[asset] = alt
+                break
+    for a, alt in priced_via.items():
+        warnings.append(f"{a}: kein EUR-Markt – Wert über {alt} × USDC-EUR ({usdc_eur}) geschätzt; Verkauf nur über USDC möglich (Tausch = steuerliche Veräußerung)")
+    unpriced = [a for a in balances if a not in prices and a != "EUR"]
+    if unpriced:
+        warnings.append(f"Nicht bewertbar (kein Markt auf Coinbase): {', '.join(unpriced)} – im Gesamtwert nicht enthalten")
+    ledger.warnings = warnings + [w for w in ledger.warnings if w not in warnings]
     res = analyze(balances, ledger if txs else None, prices, daily, vol24)
     res["fee_tier"] = fee_info
+    res["priced_via"] = priced_via
+    res["unpriced"] = unpriced
     db = Store()
     db.put("portfolio_analysis", res)
     db.put("tax_export", ledger.export_rows())
-    print(json.dumps({k: res[k] for k in ("total_value_eur", "tax")}, indent=1, default=str, ensure_ascii=False))
+    t = res.get("tax") or {}
+    print("\n=== ÜBERSICHT ===")
+    print(f"Gesamtwert (bewertbar): {res['total_value_eur']:.2f} €")
+    if fee_info:
+        print(f"Gebührenstufe: Maker {fee_info.get('maker_fee_rate')} · Taker {fee_info.get('taker_fee_rate')}"
+              f" · Stufe {fee_info.get('pricing_tier', '?')}")
+    if t:
+        print(f"Steuer {t['year']}: §23-Gewinn {t['net_gain_23_eur']} € (Freigrenze {t['freigrenze_23']:.0f} €) · Staking {t['staking_income_eur']} €")
+    print("\n=== BESTÄNDE ===")
     for h in res["holdings"]:
-        print(f"{h['asset']:6s} {h['value_eur'] or 0:10.2f} €  {h['klass_label']:28s} | " + " · ".join(h["reasons"][:3]))
+        val = "nicht bewertbar" if h["value_eur"] is None else f"{h['value_eur']:.2f} €"
+        print(f"{h['asset']:10s} {val:>16s}  {h['klass_label']:26s} | " + " · ".join(h["reasons"][:4]))
+    print(f"\n=== WARNUNGEN ({len(res['warnings'])}) ===")
+    for w in res["warnings"]:
+        print("- " + w)
 
 
 if __name__ == "__main__":

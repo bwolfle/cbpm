@@ -83,3 +83,11 @@ def test_v2_internal_and_fiat_ignored():
     assert v2_to_tx(tx("x", "fiat_deposit", "EUR", 100, 100, "2026-01-01T00:00:00Z")) is None
     assert v2_to_tx(tx("y", "staking_transfer", "ETH", -1, 2500, "2026-01-01T00:00:00Z")) is None
     assert v2_to_tx(tx("z", "send", "ETH", 1, 2500, "2026-01-01T00:00:00Z")).kind == "RECEIVE"
+
+
+def test_costs_from_fee_tier():
+    from cbpm.config import CostModel, costs_from_fee_tier
+    c = costs_from_fee_tier({"maker_fee_rate": "0.0025", "taker_fee_rate": "0.005"})
+    assert (c.maker_fee, c.taker_fee) == (0.0025, 0.005)
+    assert costs_from_fee_tier(None) == CostModel()
+    assert costs_from_fee_tier({"maker_fee_rate": "0.5", "taker_fee_rate": "0.9"}) == CostModel()  # unplausibel

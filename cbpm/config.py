@@ -67,3 +67,18 @@ class StrategyConfig:
 
     def to_dict(self) -> dict:
         return asdict(self)
+
+
+def costs_from_fee_tier(fee_tier: dict | None, default: CostModel | None = None) -> CostModel:
+    """Echte Coinbase-Gebührenstufe (aus GET transaction_summary) übernehmen; sonst konservative Annahme.
+    Plausibilitätsgrenzen schützen vor fehlerhaften API-Werten."""
+    base = default or CostModel()
+    try:
+        maker = float(fee_tier["maker_fee_rate"])
+        taker = float(fee_tier["taker_fee_rate"])
+    except (TypeError, KeyError, ValueError):
+        return base
+    if not (0 <= maker <= 0.02 and 0 < taker <= 0.02 and maker <= taker):
+        return base
+    from dataclasses import replace
+    return replace(base, maker_fee=maker, taker_fee=taker)

@@ -93,10 +93,12 @@ class PaperRunner:
             start = str((last_bar + pd.Timedelta(seconds=STEP)).ceil("D"))  # nächster voller Tag: nur neue Daten
             self.db.put("paper_start", start)
             self.db.event("info", "paper", f"Paper Trading gestartet ab {start}")
+        from .config import costs_from_fee_tier
+        costs = costs_from_fee_tier((self.db.get("portfolio_analysis") or {}).get("fee_tier"))
         d4 = prepare(raw)
         d1 = prepare(resample_daily(raw), max_fill_bars=1, bar_seconds=86400)
-        bt4 = Backtester(d4)
-        bt1 = Backtester(d1, limits=RiskLimits(pause_bars_after_losses=2), bar_seconds=86400)
+        bt4 = Backtester(d4, costs=costs)
+        bt1 = Backtester(d1, costs=costs, limits=RiskLimits(pause_bars_after_losses=2), bar_seconds=86400)
         prev = self.db.get("paper", {}).get("bots", {})
         snapshot = {}
         for strat, tf in bots():
@@ -117,7 +119,7 @@ class PaperRunner:
             for t in snapshot[strat.key]["trades"][n_prev:]:
                 notify.send(f"Paper {strat.key}: {t['product_id']} geschlossen", f"{t['exit_reason']}: {t['pnl_eur']:+.2f} € ({t['pnl_pct']:+.2%})", key=f"t{t['exit_ts']}{strat.key}", min_interval_s=0)
         regimes = {pid: d4[pid].regime.iloc[-1] for pid in d4}
-        self.db.put("paper", {"start": start, "last_bar": str(last_bar), "updated": time.time(), "regimes": regimes, "bots": snapshot})
+        self.db.put("paper", {"costs": costs.__dict__, "start": start, "last_bar": str(last_bar), "updated": time.time(), "regimes": regimes, "bots": snapshot})
         self.db.put("last_processed_bar", str(last_bar))
         try:
             reports.maybe_send(self.db)

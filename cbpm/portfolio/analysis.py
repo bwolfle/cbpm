@@ -31,6 +31,7 @@ class Holding:
     cost_known_share: float = 0.0
     unrealized_eur: float | None = None
     tax_free_qty: float = 0.0
+    ledger_qty: float = 0.0
     next_tax_free_date: str | None = None
     eur_market: bool = False
     vol_eur_24h: float | None = None
@@ -71,8 +72,8 @@ def classify(h: Holding, now: pd.Timestamp) -> Holding:
         h.klass = 1
         R.append("Kernposition mit höchster Liquidität; langfristige Basis")
         if h.weight and h.weight > 0.6:
-            h.klass = 3
-            R.append(f"Gewichtung {h.weight:.0%} sehr hoch → Teilhandel/Rebalancing denkbar (nur steuerfreie Lots)")
+            R.append(f"Gewichtung {h.weight:.0%} hoch – für Krypto die risikoärmste Konzentration; Risikosteuerung besser über "
+                     "Regime-Overlay (Anteil in Bärenphasen reduzieren) als über Handel")
     elif f"{h.asset}-EUR" in UNIVERSE:
         h.klass = 3
         R.append("Liquider EUR-Markt im Handelsuniversum → teilweise für Strategien nutzbar")
@@ -89,8 +90,10 @@ def classify(h: Holding, now: pd.Timestamp) -> Holding:
     if h.volatility_ann and h.volatility_ann > 1.2:
         R.append(f"Sehr hohe Volatilität ({h.volatility_ann:.0%} p. a.)")
     # Steuer
-    if h.qty > 0:
-        share_free = h.tax_free_qty / h.qty
+    if h.qty > 0 and h.ledger_qty <= 1e-12 and h.asset != "EUR":
+        R.append("Steuerstatus unbekannt: keine Anschaffung in der Historie gefunden (z. B. Eingang von extern) – Kaufbeleg/CSV ergänzen")
+    elif h.qty > 0:
+        share_free = min(h.tax_free_qty / h.qty, 1.0)
         R.append(f"{share_free:.0%} des Bestands steuerfrei veräußerbar (Haltefrist > 1 Jahr)")
         if share_free < 1 and h.next_tax_free_date:
             R.append(f"Nächstes Lot steuerfrei ab {h.next_tax_free_date}")
@@ -120,6 +123,9 @@ def analyze(balances: dict[str, dict], ledger: Ledger | None, prices: dict[str, 
         h.value_eur = None if h.price_eur is None else qty * h.price_eur
         pid = f"{a}-EUR"
         h.eur_market = pid in daily or a in ("EUR",)
+        if h.price_eur is None and a != "EUR":
+            R_unpriced = "Kein Marktpreis auf Coinbase ermittelbar – im Gesamtwert nicht enthalten"
+            h.reasons.append(R_unpriced)
         h.vol_eur_24h = vol24.get(pid)
         if pid in daily and "BTC-EUR" in daily:
             for k, v in market_stats(daily[pid], daily["BTC-EUR"]).items():
@@ -129,6 +135,7 @@ def analyze(balances: dict[str, dict], ledger: Ledger | None, prices: dict[str, 
         kq = sum(l.qty for l in known)
         h.cost_known_share = min(kq / qty, 1.0) if qty else 0
         ledger_qty = sum(l.qty for l in L)
+        h.ledger_qty = ledger_qty
         if ledger and a != "EUR" and abs(ledger_qty - qty) > max(1e-8, 0.001 * qty):
             recon.append(f"{a}: Historie ergibt {ledger_qty:.8f}, Kontostand {qty:.8f} (Differenz {ledger_qty - qty:+.8f}) – "
                          "fehlende/abweichende Transaktionen; Steuerangaben für dieses Asset prüfen")
