@@ -91,23 +91,31 @@ blockiert über `RiskState.reconciled` alle neuen Positionen.
 
 Methode: 8 EUR-Märkte, 4h-Kerzen (Tageskerzen aggregiert). Walk-Forward mit 365 Tagen Training,
 91 Tagen Test und Schritt 91 Tage; die Testfenster sind verkettet (**OOS 01.01.2022 – 08.12.2026**). Kosten:
-Taker 0,60 %, Maker 0,40 %, Slippage 0,05 % je Seite. Startkapital je 100 €.
+**tatsächliche Gebührenstufe des Kontos (Intro): Taker 0,50 %, Maker 0,25 %**, Slippage 0,05 % je Seite
+(per read-only-API am 08.12.2026 ermittelt; vorher pauschal 0,60/0,40 % – diese Annahme läuft jetzt als Stressszenario
+„Standard 0,40/0,60“ mit). Startkapital je 100 €.
 
 | Bot | TF | OOS netto | Max DD | Sharpe | Trades | PF | Gebühren | Kriterien |
 |-----|----|-----------|--------|--------|--------|----|----------|-----------|
-| F – Buy & Hold BTC/ETH | 4h | −42,6 % | 69,0 % | 0,07 | 0 | – | 0,00 € | – |
+| F – Buy & Hold BTC/ETH | 4h | −42,3 % | 68,6 % | 0,08 | 0 | – | 0,00 € | – |
 | G – Cash (EUR) | – | ±0,0 % | 0,0 % | – | 0 | – | 0,00 € | – |
-| A – Trend Following | 4h | −10,4 % | 12,8 % | −0,76 | 59 | 0,57 | 13,84 € | 3/10 |
-| B – Mean Reversion | 4h | −19,7 % | 20,9 % | −1,46 | 69 | 0,32 | 14,72 € | 2/10 |
-| C – Breakout | 4h | −36,6 % | 37,2 % | −1,61 | 138 | 0,47 | 30,48 € | 2/10 |
-| D – Adaptive Hybrid | 4h | −25,3 % | 26,2 % | −1,36 | 127 | 0,44 | 21,92 € | 2/10 |
-| E – Grid Trading | 4h | −5,9 % | 5,9 % | −1,13 | 240 | 0,39 | 4,86 € | 3/10 |
-| H – Daily Trend | 1D | +0,5 % | 6,9 % | 0,05 | 38 | 1,03 | 3,45 € | 6/10 |
-| **I – Regime-Allokation BTC/ETH** | 1D | **+2,4 %** | **7,5 %** | 0,15 | 101 | 1,12 | 7,29 € | **8/10** |
-| I* – wie I, 5 % Risiko/Trade (*nur Info*) | 1D | +21,9 % | 26,0 % | 0,33 | 91 | 1,22 | 36,82 € | 6/10 |
-| I2 – I mit Hysterese (v0.2, *post-hoc*) | 1D | +6,1 % | 7,7 % | – | 48 | 1,34 | 3,67 € | 9/10 |
-| I2M – I2 mit Maker-Einstieg (v0.2, *post-hoc*) | 1D | +6,8 % | 7,6 % | – | 48 | 1,38 | 3,08 € | 9/10 |
-| H2M – H mit Maker-Einstieg (v0.2, *post-hoc*) | 1D | +1,0 % | 6,7 % | – | 38 | 1,07 | 2,81 € | 7/10 |
+| A – Trend Following | 4h | −8,8 % | 11,3 % | −0,65 | 61 | 0,63 | 12,12 € | 3/10 |
+| B – Mean Reversion | 4h | −20,1 % | 20,9 % | −1,38 | 75 | 0,36 | 13,15 € | 2/10 |
+| C – Breakout | 4h | −33,4 % | 34,1 % | −1,41 | 139 | 0,52 | 26,42 € | 2/10 |
+| D – Adaptive Hybrid | 4h | −21,1 % | 22,3 % | −1,10 | 136 | 0,53 | 20,24 € | 2/10 |
+| E – Grid Trading | 4h | −4,5 % | 4,7 % | −0,83 | 299 | 0,49 | 3,92 € | 3/10 |
+| H – Daily Trend | 1D | +1,1 % | 6,9 % | 0,08 | 38 | 1,07 | 2,93 € | 6/10 |
+| **I – Regime-Allokation BTC/ETH** | 1D | **+3,6 %** | **7,2 %** | 0,21 | 101 | 1,18 | 6,19 € | **8/10** |
+| I* – wie I, 5 % Risiko/Trade (*nur Info*) | 1D | +24,0 % | 25,2 % | 0,35 | 94 | 1,24 | 31,30 € | 8/10 |
+| I2 – I mit Hysterese (v0.2, *post-hoc*) | 1D | +6,8 % | 7,7 % | 0,33 | 48 | 1,38 | 3,11 € | 9/10 |
+| I2M – I2 mit Maker-Einstieg (v0.2, *post-hoc*) | 1D | +7,7 % | 7,5 % | 0,37 | 48 | 1,44 | 2,35 € | 9/10 |
+| H2M – H mit Maker-Einstieg (v0.2, *post-hoc*) | 1D | +1,8 % | 6,6 % | 0,12 | 38 | 1,12 | 2,15 € | 7/10 |
+
+**Effekt des echten Tarifs:** Alle Strategien verbessern sich leicht (I2M +6,8 → +7,7 %), an der Rangfolge und am
+Grundbefund ändert sich nichts: Die 4h-Strategien bleiben auch mit niedrigeren Gebühren klar negativ (Profit Factor
+0,36–0,63) – die Gebühren waren nicht ihr einziges Problem, die Signale haben nach Kosten keinen Vorteil. I2/I2M
+verfehlen weiterhin nur die Signifikanz (p = 0,19–0,22). Die Bewertung von I2/I2M erfolgt weiterhin nur auf
+Forward-Daten ab 09.12.2026.
 
 **v0.2-Nachtrag (08.12.2026):** Die vor der Implementierung registrierten Hypothesen (`docs/HYPOTHESEN_v0.2.md`)
 verbessern Bot I deutlich. Die Hysterese halbiert die Trades (101 → 48) und hebt den Profit Factor von 1,12 auf
@@ -117,7 +125,7 @@ Bonferroni-korrigiert nicht signifikant). Da die Varianten nach Sichtung der v0.
 zählt dieser Test **nicht** für die Freigabe. Bewertet werden I2/I2M ausschließlich auf Forward-Daten ab 09.12.2026.
 
 **Champion laut vorab festgelegten Regeln: Cash.** Keine Strategie erfüllt alle Kriterien.
-Bot I scheitert an Profit Factor (1,12 < 1,2) und Signifikanz (p = 0,37). Weitere Befunde:
+Bot I scheitert an Profit Factor (1,18 < 1,2) und Signifikanz (p = 0,32). Weitere Befunde:
 
 * Die 4h-Strategien A–E verlieren nach Kosten in jeder Konfiguration, auch mit dem EU-Tarif 0,25/0,50.
   Vor Kosten haben A und C einen kleinen Vorteil. Der Engpass sind also die Kosten, nicht die Signale.
