@@ -90,19 +90,18 @@ class ReadOnlyClient:
         return self._get("/api/v3/brokerage/transaction_summary", {"product_type": "SPOT"})
 
     # ---------- Coinbase App v2 (vollständige Historie inkl. einfacher Käufe, Staking, Ein-/Auszahlungen)
-    def v2_accounts(self) -> list[dict]:
-        out, path = [], "/v2/accounts?limit=100"
+    def _v2_paginate(self, path: str) -> list[dict]:
+        from urllib.parse import parse_qsl, urlsplit
+        out: list[dict] = []
         while path:
-            d = self._get(path.split("?")[0], dict(p.split("=") for p in path.split("?")[1].split("&")) if "?" in path else None)
+            u = urlsplit(path)
+            d = self._get(u.path, dict(parse_qsl(u.query)) or None)
             out.extend(d.get("data", []))
             path = (d.get("pagination") or {}).get("next_uri")
         return out
 
+    def v2_accounts(self) -> list[dict]:
+        return self._v2_paginate("/v2/accounts?limit=100")
+
     def v2_transactions(self, account_id: str) -> list[dict]:
-        out, path = [], f"/v2/accounts/{account_id}/transactions?limit=100"
-        while path:
-            base, _, q = path.partition("?")
-            d = self._get(base, dict(p.split("=", 1) for p in q.split("&")) if q else None)
-            out.extend(d.get("data", []))
-            path = (d.get("pagination") or {}).get("next_uri")
-        return out
+        return self._v2_paginate(f"/v2/accounts/{account_id}/transactions?limit=100")

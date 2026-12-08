@@ -48,7 +48,7 @@ class CdpKey:
 
     @staticmethod
     def _load(pk: str):
-        pk = pk.replace("\\n", "\n").strip()
+        pk = pk.strip().strip('"').strip("'").replace("\\n", "\n").strip()
         if "BEGIN" in pk:
             key = serialization.load_pem_private_key(pk.encode(), password=None)
         else:  # Ed25519-Schlüssel als Base64 (64 Byte: seed+pub oder 32 Byte seed)
@@ -65,7 +65,7 @@ class CdpKey:
         name, pk = _read_secret("COINBASE_API_KEY_NAME"), _read_secret("COINBASE_API_PRIVATE_KEY")
         if not name or not pk:
             raise SecretError("COINBASE_API_KEY_NAME / COINBASE_API_PRIVATE_KEY (oder *_FILE) nicht gesetzt")
-        return cls(name, pk)
+        return cls(name.strip().strip('"').strip("'"), pk)
 
     def token(self, method: str, path: str, now: int | None = None) -> str:
         now = int(now or time.time())

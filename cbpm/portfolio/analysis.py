@@ -110,6 +110,7 @@ def analyze(balances: dict[str, dict], ledger: Ledger | None, prices: dict[str, 
     now = now or pd.Timestamp.now(tz="UTC")
     lots = ledger.holdings() if ledger else {}
     hs = []
+    recon: list[str] = []
     for a, b in balances.items():
         qty = float(b.get("qty", 0)) + float(b.get("staked", 0))
         if qty <= 0:
@@ -126,7 +127,11 @@ def analyze(balances: dict[str, dict], ledger: Ledger | None, prices: dict[str, 
         L = lots.get(a, [])
         known = [l for l in L if l.cost_eur is not None]
         kq = sum(l.qty for l in known)
-        h.cost_known_share = (kq / qty) if qty else 0
+        h.cost_known_share = min(kq / qty, 1.0) if qty else 0
+        ledger_qty = sum(l.qty for l in L)
+        if ledger and a != "EUR" and abs(ledger_qty - qty) > max(1e-8, 0.001 * qty):
+            recon.append(f"{a}: Historie ergibt {ledger_qty:.8f}, Kontostand {qty:.8f} (Differenz {ledger_qty - qty:+.8f}) – "
+                         "fehlende/abweichende Transaktionen; Steuerangaben für dieses Asset prüfen")
         if kq > 0:
             h.avg_cost_eur = sum(l.cost_eur for l in known) / kq
             if h.price_eur:
@@ -148,4 +153,5 @@ def analyze(balances: dict[str, dict], ledger: Ledger | None, prices: dict[str, 
     return {"generated": str(now), "total_value_eur": round(total, 2),
             "holdings": [asdict(h) for h in sorted(hs, key=lambda x: -(x.value_eur or 0))], "correlation_90d": corr,
             "tax": ledger.year_summary(now.year) if ledger else None,
-            "warnings": (ledger.warnings[-50:] if ledger else ["Keine Transaktionshistorie geladen – Steuer-/Kostenangaben fehlen"])}
+            "reconciliation": recon,
+            "warnings": recon + (ledger.warnings[-50:] if ledger else ["Keine Transaktionshistorie geladen – Steuer-/Kostenangaben fehlen"])}

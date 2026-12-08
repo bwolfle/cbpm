@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from collections import Counter
 from pathlib import Path
 
 import pandas as pd
@@ -20,23 +21,69 @@ from cbpm.portfolio.tax import Ledger, Tx
 from cbpm.store import Store
 
 
-def v2_to_tx(t: dict) -> Tx | None:
-    kind = {"buy": "BUY", "advanced_trade_fill": None, "sell": "SELL", "staking_reward": "STAKING_REWARD", "inflation_reward": "STAKING_REWARD",
-            "send": None, "trade": None}.get(t.get("type"), None)
+# Zuordnung der Coinbase-v2-Transaktionstypen (Vorzeichen von amount bestimmt Zu-/Abgang)
+V2_SIGNED_TRADE = {"trade", "advanced_trade_fill", "retail_simple_dust"}  # Tausch/Fill/Dust: + = Kauf, - = Verkauf
+V2_INCOME = {"staking_reward", "inflation_reward", "interest", "earn_payout", "incentives_rewards_payout", "reward"}
+V2_INTERNAL = {"exchange_deposit", "exchange_withdrawal", "pro_deposit", "pro_withdrawal", "vault_withdrawal", "vault_deposit",
+               "staking_transfer", "unstaking_transfer", "transfer", "fiat_deposit", "fiat_withdrawal", "request"}
+
+
+def v2_to_tx(t: dict, unknown: Counter | None = None) -> Tx | None:
+    """Wandelt eine v2-Transaktion in ein Tx-Objekt; None für interne/Fiat-Vorgänge. Unbekannte Typen werden gezählt."""
+    typ = t.get("type", "")
     amt = float(t["amount"]["amount"])
     asset = t["amount"]["currency"]
-    native = t.get("native_amount", {})
+    if amt == 0 or asset == "EUR" or typ in V2_INTERNAL:
+        return None
+    native = t.get("native_amount") or {}
     eur = abs(float(native["amount"])) if native.get("currency") == "EUR" else None
     ts = pd.Timestamp(t["created_at"])
-    if t.get("type") == "send":
+    if typ == "buy" or (typ in V2_SIGNED_TRADE and amt > 0):
+        kind = "BUY"
+    elif typ == "sell" or (typ in V2_SIGNED_TRADE and amt < 0):
+        kind = "SELL"
+    elif typ in V2_INCOME:
+        kind = "STAKING_REWARD"
+    elif typ == "send":
         kind = "RECEIVE" if amt > 0 else "SEND"
-    elif t.get("type") == "trade":  # Convert: Vorzeichen bestimmt Richtung
-        kind = "BUY" if amt > 0 else "SELL"
-    elif t.get("type") == "advanced_trade_fill":
-        kind = "BUY" if amt > 0 else "SELL"
-    if kind is None:
+    else:
+        if unknown is not None:
+            unknown[typ] += 1
         return None
-    return Tx(ts, kind, asset, abs(amt), eur, 0.0, t.get("id", ""), t.get("type", ""))
+    return Tx(ts, kind, asset, abs(amt), eur, 0.0, t.get("id", ""), typ)
+
+
+def collect_from_api(cli) -> tuple[dict, list[Tx], list[str], dict | None]:
+    """Liest Salden (v3), Gebührenstufe (v3) und vollständige Historie (v2). Nur GET-Aufrufe."""
+    perms = cli.verify_permissions()
+    print(f"Schlüsselrechte OK: view={perms.can_view} trade={perms.can_trade} transfer={perms.can_transfer} portfolio={perms.portfolio_type}", flush=True)
+    balances: dict = {}
+    for acc in cli.accounts():
+        cur = acc["currency"]
+        qty = float(acc["available_balance"]["value"]) + float((acc.get("hold") or {}).get("value", 0))
+        if qty > 0:
+            balances.setdefault(cur, {"qty": 0.0, "staked": 0.0})["qty"] += qty
+    try:
+        fee_info = cli.transaction_summary().get("fee_tier")
+    except Exception as e:  # nicht kritisch
+        fee_info = {"fehler": str(e)[:200]}
+    txs: list[Tx] = []
+    unknown: Counter = Counter()
+    warnings: list[str] = []
+    v2acc = cli.v2_accounts()
+    print(f"{len(v2acc)} Konten, lade Historie …", flush=True)
+    for acc in v2acc:
+        for t in cli.v2_transactions(acc["id"]):
+            tx = v2_to_tx(t, unknown)
+            if tx:
+                txs.append(tx)
+    for typ, n in unknown.most_common():
+        warnings.append(f"{n}× unbekannter Transaktionstyp '{typ}' nicht berücksichtigt – bitte prüfen (ggf. CSV-Import)")
+    if any(tx.eur_value is None for tx in txs):
+        warnings.append(f"{sum(tx.eur_value is None for tx in txs)} Transaktionen ohne EUR-Wert (andere Kontowährung) – Anschaffungskosten dort unbekannt")
+    warnings.append("Hinweis: v2-Käufe enthalten die Gebühr nicht separat; Anschaffungskosten ggf. leicht zu niedrig (konservativ für Verlust, nicht für Gewinn) – mit CSV-Bericht abgleichen")
+    print(f"{len(txs)} steuerlich relevante Transaktionen gelesen", flush=True)
+    return balances, txs, warnings, fee_info
 
 
 def main() -> None:
@@ -57,19 +104,7 @@ def main() -> None:
         from cbpm.broker.auth import CdpKey
         from cbpm.broker.readonly import ReadOnlyClient
         cli = ReadOnlyClient(CdpKey.from_env())
-        perms = cli.verify_permissions()
-        print(f"Schlüsselrechte OK: view={perms.can_view} trade={perms.can_trade} transfer={perms.can_transfer} portfolio={perms.portfolio_type}")
-        for acc in cli.accounts():
-            cur = acc["currency"]
-            qty = float(acc["available_balance"]["value"]) + float((acc.get("hold") or {}).get("value", 0))
-            if qty > 0:
-                balances.setdefault(cur, {"qty": 0.0, "staked": 0.0})["qty"] += qty
-        fee_info = cli.transaction_summary().get("fee_tier")
-        for acc in cli.v2_accounts():
-            for t in cli.v2_transactions(acc["id"]):
-                tx = v2_to_tx(t)
-                if tx:
-                    txs.append(tx)
+        balances, txs, warnings, fee_info = collect_from_api(cli)
     ledger = Ledger().process(txs)
     ledger.warnings = warnings + ledger.warnings
     products = {p["product_id"]: p for p in pub.products("EUR")}
