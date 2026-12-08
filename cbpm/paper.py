@@ -90,7 +90,7 @@ class PaperRunner:
             return {"skipped": True}
         start = self.db.get("paper_start")
         if not start:
-            start = str((last_bar + pd.Timedelta(seconds=STEP)).floor("D"))
+            start = str((last_bar + pd.Timedelta(seconds=STEP)).ceil("D"))  # nächster voller Tag: nur neue Daten
             self.db.put("paper_start", start)
             self.db.event("info", "paper", f"Paper Trading gestartet ab {start}")
         d4 = prepare(raw)
@@ -147,18 +147,35 @@ def monthly_research(db: Store) -> None:
         notify.send("cbpm: Strategievorschlag", msg, key=f"proposal-{month}", min_interval_s=0)
 
 
+def _heartbeat() -> None:
+    from .store import DB_PATH
+    hb = DB_PATH.parent / "worker.heartbeat"
+    hb.parent.mkdir(parents=True, exist_ok=True)
+    hb.write_text(str(time.time()))
+
+
+def _log(msg: str) -> None:
+    print(f"{pd.Timestamp.now(tz='UTC'):%Y-%m-%d %H:%M:%S} UTC | {msg}", flush=True)
+
+
 def loop(interval_s: int = 900) -> None:
     """Dauerbetrieb im Container: alle 15 Minuten prüfen, ob eine neue 4h-Kerze abgeschlossen ist."""
     r = PaperRunner()
     failures = 0
+    _log(f"Worker gestartet (Intervall {interval_s}s, Modus PAPER – keine Echtgeld-Orders)")
     while True:
+        _heartbeat()
         try:
+            _log("Zyklus: Kerzen aktualisieren …")
             res = r.run_cycle()
             failures = 0
+            _log(f"Zyklus fertig: {res}")
             if res.get("processed"):
                 r.db.event("info", "paper", f"Kerze {res['processed']} verarbeitet")
                 monthly_research(r.db)
+            _heartbeat()
         except Exception as e:
+            _log(f"FEHLER im Zyklus: {e}")
             failures += 1
             r.db.event("error", "paper", f"Zyklus fehlgeschlagen ({failures}x): {e}", {"tb": traceback.format_exc()[-2000:]})
             r.db.put("status", {"state": "degraded" if failures < 3 else "error", "ts": time.time(), "message": str(e)[:300]})

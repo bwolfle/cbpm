@@ -16,12 +16,15 @@ Getroffene Entscheidungen (jeweils die risikoärmste Option):
 2. **Coolify** → Projekt → *New Resource* → *Docker Compose* → privates Repo wählen → `docker-compose.yml`.
 3. **Environment Variables** (als *secret* markieren):
    * `DASHBOARD_TOKEN` = Ausgabe von `python3 -c "import secrets;print(secrets.token_urlsafe(32))"`
-   * optional `BIND_IP` = Tailscale-IP des VPS (`tailscale ip -4`), sonst bleibt `127.0.0.1`
 4. **Keine Domain** für den Dienst `api` setzen. Deploy.
 5. Zugriff:
-   * **SSH-Tunnel** (ohne weitere Software): `ssh -L 8000:127.0.0.1:8000 user@vps` → `http://localhost:8000`
-   * **Tailscale** (iPhone/iPad/Mac komfortabel): Tailscale auf VPS + Geräten, `BIND_IP` setzen → `http://100.x.y.z:8000`
-6. Prüfen: Dashboard → System zeigt `ok`, die letzte Kerze ist höchstens 4 h alt. Beim ersten Start lädt der Worker die Historie seit 2020 (ca. 2–3 Min.).
+   * **SSH-Tunnel** (ohne weitere Software): `ssh -L 8787:127.0.0.1:8787 user@vps` → `http://localhost:8787`
+   * **Tailscale** (iPhone/iPad/Mac komfortabel): Tailscale auf VPS + Geräten, in `docker-compose.yml` beim Dienst `api`
+     `127.0.0.1:8787:8000` durch `<tailscale-ip>:8787:8000` ersetzen → `http://100.x.y.z:8787`
+   * Hinweis: Port 8000 ist auf Coolify-Servern durch Coolify selbst belegt, daher 8787.
+6. Beide Dienste müssen in Coolify „healthy“ werden; der Worker hat dafür bis zu 15 Minuten Anlaufzeit
+   (Historie-Download beim Erststart). Logs des Workers zeigen jeden Zyklus mit Zeitstempel.
+7. Prüfen: Dashboard → System zeigt `ok`, die letzte Kerze ist höchstens 4 h alt. Beim ersten Start lädt der Worker die Historie seit 2020 (ca. 2–3 Min.).
 
 ## Später: Read-only-API-Schlüssel (Portfolioanalyse)
 

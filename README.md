@@ -17,7 +17,7 @@ python -m scripts.fetch_history --start 2020-01-01   # öffentliche Kerzen + Qua
 python -m pytest -q                                   # 37 Tests
 python -m cbpm research                               # Walk-Forward aller Bots (~10 min)
 python -m cbpm paper-once                             # ein Paper-Zyklus
-DASHBOARD_TOKEN=geheim python -m cbpm api             # http://localhost:8000
+DASHBOARD_TOKEN=geheim python -m cbpm api             # http://localhost:8000 (im Container: Host-Port 8787)
 ```
 
 ## Deployment (Coolify)

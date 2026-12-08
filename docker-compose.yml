@@ -6,7 +6,7 @@ services:
     command: ["python", "-m", "cbpm", "api"]
     restart: unless-stopped
     environment:
-      - DASHBOARD_TOKEN=${DASHBOARD_TOKEN:?Bitte DASHBOARD_TOKEN setzen}
+      - DASHBOARD_TOKEN=${DASHBOARD_TOKEN}
       - CBPM_DB=/app/data/cbpm.db
     volumes:
       - cbpm-data:/app/data
@@ -17,11 +17,18 @@ services:
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
     mem_limit: 384m
-    # Sicherster Standard: NICHT öffentlich. Nur lokal auf dem VPS (Zugriff per SSH-Tunnel)
-    # oder auf die Tailscale-IP binden: BIND_IP=100.x.y.z (siehe docs/DEPLOYMENT.md).
-    # In Coolify KEINE Domain für diesen Dienst vergeben.
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=4)"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    # Sicherster Standard: NICHT öffentlich, nur lokal auf dem VPS (Zugriff per SSH-Tunnel).
+    # Host-Port 8787, weil Coolify selbst Port 8000 belegt. Für Tailscale: 127.0.0.1 durch die
+    # Tailscale-IP des VPS ersetzen (siehe docs/DEPLOYMENT.md). KEINE Domain in Coolify vergeben.
     ports:
-      - "${BIND_IP:-127.0.0.1}:8000:8000"
+      - "127.0.0.1:8787:8000"
+
   worker:
     build: .
     command: ["python", "-m", "cbpm", "worker"]
@@ -36,6 +43,13 @@ services:
       # Read-only-Schlüssel erst nach Erstellung setzen (Portfolioanalyse):
       - COINBASE_API_KEY_NAME=${COINBASE_API_KEY_NAME:-}
       - COINBASE_API_PRIVATE_KEY=${COINBASE_API_PRIVATE_KEY:-}
+    # Der Worker hat keinen Webserver: Healthcheck über eine Heartbeat-Datei statt HTTP.
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os, sys, time; p = '/app/data/worker.heartbeat'; sys.exit(0 if os.path.exists(p) and time.time() - os.path.getmtime(p) < 2400 else 1)"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 900s
     volumes:
       - cbpm-data:/app/data
       - cbpm-reports:/app/reports
@@ -45,6 +59,7 @@ services:
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
     mem_limit: 768m
+
 volumes:
   cbpm-data:
   cbpm-reports:
