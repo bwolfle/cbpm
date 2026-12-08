@@ -136,9 +136,16 @@ def analyze(balances: dict[str, dict], ledger: Ledger | None, prices: dict[str, 
         h.cost_known_share = min(kq / qty, 1.0) if qty else 0
         ledger_qty = sum(l.qty for l in L)
         h.ledger_qty = ledger_qty
-        if ledger and a != "EUR" and abs(ledger_qty - qty) > max(1e-8, 0.001 * qty):
-            recon.append(f"{a}: Historie ergibt {ledger_qty:.8f}, Kontostand {qty:.8f} (Differenz {ledger_qty - qty:+.8f}) – "
-                         "fehlende/abweichende Transaktionen; Steuerangaben für dieses Asset prüfen")
+        diff = ledger_qty - qty
+        if ledger and a != "EUR" and abs(diff) > max(1e-8, 0.001 * qty):
+            diff_eur = abs(diff) * h.price_eur if h.price_eur else None
+            if diff_eur is not None and diff_eur < 1.0:  # Bagatelle: Netzwerkgebühren/Rundung, steuerlich unerheblich
+                recon.append(f"Info: {a} Historie weicht um {diff:+.8f} (≈ {diff_eur:.2f} €) vom Kontostand ab – "
+                             "vermutlich nicht einzeln gebuchte Netzwerkgebühren/Rundung, unerheblich")
+            else:
+                recon.append(f"{a}: Historie ergibt {ledger_qty:.8f}, Kontostand {qty:.8f} (Differenz {diff:+.8f}"
+                             + (f", ≈ {diff_eur:.2f} €" if diff_eur is not None else "") + ") – "
+                             "fehlende/abweichende Transaktionen; Steuerangaben für dieses Asset prüfen")
         if kq > 0:
             h.avg_cost_eur = sum(l.cost_eur for l in known) / kq
             if h.price_eur:
